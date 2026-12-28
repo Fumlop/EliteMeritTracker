@@ -4,7 +4,8 @@ from config import config
 
 class ConfigPlugin:
     def __init__(self):
-        self.version = 'v0.4.400.4.000'
+        # Semantic from 5.0.0 (user, 2026-12-28); the old tags were v0.4.400.x.xxx.
+        self.version = 'v5.0.0'
         self.beta = False  # Will be loaded from config
         self.loadConfig()
 
@@ -24,6 +25,8 @@ class ConfigPlugin:
         self.copyText = tk.StringVar(value=config.get_str("copyText") or self.getTextCopy())
         self.reportOnFSDJump = tk.BooleanVar(value=config.get_bool("reportOnFSDJump") or False)
         self.discordHook = tk.StringVar(value=config.get_str("discordHook") or "")
+        self.siteUrl = tk.StringVar(value=config.get_str("siteUrl") or "")
+        self.siteApiKey = tk.StringVar(value=config.get_str("siteApiKey") or "")
         self.reportSave = config.get_bool("reportSave") or True
         self.never = config.get_bool("never") or False
         self.beta = config.get_bool("beta") or False
@@ -36,6 +39,8 @@ class ConfigPlugin:
         config.set("copyText", str(self.copyText.get()))
         config.set("reportOnFSDJump", bool(self.reportOnFSDJump.get()))
         config.set("discordHook", str(self.discordHook.get()))
+        config.set("siteUrl", str(self.siteUrl.get()).strip())
+        config.set("siteApiKey", str(self.siteApiKey.get()).strip())
         config.set("reportSave", bool(self.reportSave))
         config.set("never", bool(self.never))
         config.set("beta", bool(self.beta))

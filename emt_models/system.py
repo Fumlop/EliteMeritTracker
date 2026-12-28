@@ -74,13 +74,18 @@ class StarSystem:
             'SystemSecurity': None,
             'SystemAllegiance': None,
             'SystemGovernment': None,
-            'Population': None
+            'Population': None,
+            'SystemAddress': None
         }
         for key, value in defaults.items():
             setattr(self, key, value)
 
     def _update_from_entry(self, eventEntry):
         """Update system data from event entry"""
+        # The journal's id for the system, for the merit report. An entry
+        # without one (a dock, a bare name) keeps the address already known.
+        address = eventEntry.get("SystemAddress")
+        self.SystemAddress = int(address) if address else getattr(self, 'SystemAddress', None)
         self.PowerplayState = str(eventEntry.get("PowerplayState", "no PP connection"))
         self.ControllingPower = str(eventEntry.get("ControllingPower", "no power"))
         self.Powers = self._safe_list(eventEntry.get("Powers", []))
@@ -220,6 +225,8 @@ class StarSystem:
             result["SystemGovernment"] = self.SystemGovernment
         if hasattr(self, 'Population') and self.Population:
             result["Population"] = self.Population
+        if getattr(self, 'SystemAddress', None):
+            result["SystemAddress"] = self.SystemAddress
         return result
 
     def from_dict(self, data: dict = {}):
@@ -354,6 +361,8 @@ def loadSystems():
         system.from_dict(entry)
         systems[system.StarSystem] = system
     database.mark_loaded(name)
+    database.seed_credits(name, [(system.StarSystem, system.Merits)
+                                 for system in systems.values() if system.Merits > 0])
 
 
 systems = {} 

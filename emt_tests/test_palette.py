@@ -146,6 +146,7 @@ class TestContrast:
     THEMES = (
         ('#000000', '#ff8c00'),     # EDMC dark
         ('#ffffff', '#000000'),     # EDMC light
+        ('#f0f0f0', '#000000'),     # EDMC default on Windows: SystemButtonFace
         ('#202830', '#e8f2ff'),     # a custom theme
     )
 
@@ -176,6 +177,22 @@ class TestContrast:
             f"{foreground} {colors[foreground]} on {surface} "
             f"{colors[surface]} is {ratio:.2f}:1"
         )
+
+    @pytest.mark.parametrize("background", ('#0a0a0a', '#f0f0f0', '#ffffff'))
+    def test_muted_on_the_stripe_on_edmc_backgrounds(self, background):
+        colors = self.colors(background, '#000000')
+        ratio = contrast(colors['muted'], colors['table_row_odd'])
+        assert ratio >= MIN_CONTRAST, f"muted on {colors['table_row_odd']} is {ratio:.2f}:1"
+
+    # EDMC's real backgrounds: grey4 on dark, SystemButtonFace on the Windows
+    # default, and white for a light system colour scheme.
+    @pytest.mark.parametrize("background", ('#0a0a0a', '#f0f0f0', '#ffffff'))
+    @pytest.mark.parametrize("status", ('positive', 'negative', 'conflict'))
+    def test_status_text_on_edmc_backgrounds(self, background, status):
+        is_dark = palette.luminance(background) < 0.5
+        color = (palette.STATUS_DARK if is_dark else palette.STATUS_LIGHT)[status]
+        ratio = contrast(color, background)
+        assert ratio >= MIN_CONTRAST, f"{status} {color} on {background} is {ratio:.2f}:1"
 
     @pytest.mark.parametrize("tag", sorted(palette.TAGS))
     def test_every_tag_carries_its_own_text(self, tag):
@@ -228,3 +245,20 @@ class TestThemeColors:
     def test_luminance_of_black_and_white(self):
         assert palette.luminance('#000000') == pytest.approx(0.0)
         assert palette.luminance('#ffffff') == pytest.approx(1.0)
+
+
+class TestWindowPalette:
+    @pytest.mark.parametrize("text", ["fg", "muted", "highlight", "positive", "negative",
+                                      "conflict"])
+    @pytest.mark.parametrize("ground", ["bg", "panel"])
+    def test_overview_text_is_readable(self, text, ground):
+        colors = palette.window_colors()
+        assert contrast(colors[text], colors[ground]) >= 4.5
+
+    def test_a_hovered_button_label_is_readable(self):
+        colors = palette.window_colors()
+        assert contrast(colors['fg'], colors['lit']) >= 4.5
+
+    def test_button_edge_shows_against_the_window(self):
+        colors = palette.window_colors()
+        assert contrast(colors['edge'], colors['bg']) >= 3.0

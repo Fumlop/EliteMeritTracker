@@ -189,6 +189,34 @@ def scan_for_duplicates(days, result_text_widget):
         result_text_widget.delete(1.0, tk.END)
         result_text_widget.insert(1.0, f"❌ Import error: {str(e)}")
 
+def _only_one(frame, first, second):
+    """Grey out one side while the other holds text: Discord, or the report site.
+
+    first, second: [(entry, StringVar), ...], one list per side. With both
+    sides filled, from an older config, both stay editable so one can be
+    cleared. The traces go with `frame`: the StringVars outlive the dialog.
+    """
+    def filled(side):
+        return any(var.get().strip() for _, var in side)
+
+    def sync(*_args):
+        for own, other in ((first, second), (second, first)):
+            blocked = filled(other) and not filled(own)
+            for entry, _ in own:
+                entry.config(state="disabled" if blocked else "normal")
+
+    traces = [(var, var.trace_add("write", sync)) for _, var in first + second]
+
+    def drop(event):
+        if event.widget is not frame:
+            return
+        for var, trace in traces:
+            var.trace_remove("write", trace)
+
+    frame.bind("<Destroy>", drop, add="+")
+    sync()
+
+
 def create_config_frame(parent, nb):
     config_frame = nb.Frame(parent)
     config_frame.columnconfigure(1, weight=1)
@@ -219,11 +247,41 @@ def create_config_frame(parent, nb):
 
     nb.Label(config_frame, text="Discord webhook URL").grid(row=next_config_row(), column=0, sticky="w", padx=5, pady=5)
 
-    ttk.Entry(
+    discord_entry = ttk.Entry(
         config_frame,
         textvariable=configPlugin.discordHook,
         width=50
-    ).grid(row=next_config_row(), column=0, padx=5, pady=5, sticky="we")
+    )
+    discord_entry.grid(row=next_config_row(), column=0, padx=5, pady=5, sticky="we")
+
+    nb.Label(config_frame, text="Report site URL").grid(
+        row=next_config_row(), column=0, sticky="w", padx=5, pady=5)
+
+    site_entry = ttk.Entry(
+        config_frame,
+        textvariable=configPlugin.siteUrl,
+        width=50
+    )
+    site_entry.grid(row=next_config_row(), column=0, padx=5, pady=5, sticky="we")
+
+    nb.Label(config_frame, text="Report site API key").grid(
+        row=next_config_row(), column=0, sticky="w", padx=5, pady=5)
+
+    key_entry = ttk.Entry(
+        config_frame,
+        textvariable=configPlugin.siteApiKey,
+        width=50,
+        show="*"
+    )
+    key_entry.grid(row=next_config_row(), column=0, padx=5, pady=5, sticky="we")
+
+    nb.Label(
+        config_frame,
+        text="Fill Discord or the report site, not both. "
+             "The site shows its URL and key under API key for MeritTracker."
+    ).grid(row=next_config_row(), column=0, sticky="w", padx=5, pady=(0, 5))
+    _only_one(config_frame, [(discord_entry, configPlugin.discordHook)],
+              [(site_entry, configPlugin.siteUrl), (key_entry, configPlugin.siteApiKey)])
 
     nb.Checkbutton(
         config_frame,
