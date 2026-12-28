@@ -60,42 +60,55 @@ def run(source=None, db=None):
     marker = done_path(db)
     if os.path.exists(marker):
         return None
+
     source = source or get_data_dir()
     result = {
         "imported": {kind: 0 for kind in KINDS},
         "kept": {kind: 0 for kind in KINDS},
         "failed": [],
     }
+    lookup = "SELECT value FROM meta WHERE key = ?"
     with database.connect(db) as conn:
         # The report is kept in the database too, committed with the import: a
         # migrate.done that failed to write after the commit is written again
         # from here, instead of a second import bringing deleted rows back.
-        row = conn.execute("SELECT value FROM meta WHERE key = ?", (DONE,)).fetchone()
+        row = conn.execute(lookup, (DONE,)).fetchone()
         if row is None:
-            # Explicit, so the per-file savepoints nest inside one transaction
-            # rather than each committing on release.
-            conn.execute("BEGIN")
-            commander = _power(conn, source, result)
-            _systems(conn, source, result, commander)
-            _backpack(conn, source, result, commander)
-            _salvage(conn, source, result, commander)
-            when = datetime.now(timezone.utc).isoformat(timespec="seconds")
-            lines = [f"migrated {when} from {source}"]
-            lines += [
-                f"{kind}: {count} imported, {result['kept'][kind]} already in the database"
-                for kind, count in result["imported"].items()
-            ]
-            lines += [f"skipped {path}: {reason}" for path, reason in result["failed"]]
-            report = "\n".join(lines) + "\n"
-            conn.execute("INSERT INTO meta (key, value) VALUES (?, ?)", (DONE, report))
+            report = _import_all(conn, source, result)
     if row is not None:
         _write_marker(marker, row[0])
         return None
+
     _write_marker(marker, report)
-    for path, reason in result["failed"]:
-        logger.warning(f"migrate: skipped {path}: {reason}")
-    logger.info("migrate: " + "; ".join(lines[1:1 + len(KINDS)]))
+    for failed, reason in result["failed"]:
+        logger.warning(f"migrate_skipped file={os.path.basename(failed)} reason={reason}")
+    logger.info("migrate: " + "; ".join(report.splitlines()[1:1 + len(KINDS)]))
+
     return result
+
+
+def _import_all(conn, source, result):
+    """Every JSON file into the database in one transaction. Returns the report text."""
+    # Explicit, so the per-file savepoints nest inside one transaction
+    # rather than each committing on release.
+    conn.execute("BEGIN")
+    commander = _power(conn, source, result)
+    _systems(conn, source, result, commander)
+    _backpack(conn, source, result, commander)
+    _salvage(conn, source, result, commander)
+
+    when = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    lines = [f"migrated {when} from {source}"]
+    lines += [
+        f"{kind}: {count} imported, {result['kept'][kind]} already in the database"
+        for kind, count in result["imported"].items()
+    ]
+    lines += [f"skipped {failed}: {reason}" for failed, reason in result["failed"]]
+    report = "\n".join(lines) + "\n"
+    insert = "INSERT INTO meta (key, value) VALUES (?, ?)"
+    conn.execute(insert, (DONE, report))
+
+    return report
 
 
 def _write_marker(path, text):

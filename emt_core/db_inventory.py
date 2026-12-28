@@ -31,7 +31,7 @@ def save_inventory(kind, commander, rows, db=None):
 
         return True
     except (sqlite3.Error, OSError, TypeError, ValueError) as err:
-        logger.error(f"could not save {kind}: {err}")
+        logger.error(f"inventory_not_saved kind={kind} error={type(err).__name__}")
         return False
 
 
@@ -49,7 +49,7 @@ def load_inventory(kind, commander="", db=None):
         with database.connect(db) as conn:
             return [tuple(row) for row in conn.execute(statement, (kind, commander))]
     except (sqlite3.Error, OSError) as err:
-        logger.error(f"could not read {kind}: {err}")
+        logger.error(f"inventory_unreadable kind={kind} error={type(err).__name__}")
         return None
 
 

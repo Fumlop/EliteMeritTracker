@@ -3,7 +3,7 @@ r"""SQLite store for systems, merit events and inventory.
     %LOCALAPPDATA%\EliteMeritTracker\db\merittracker.db
     $XDG_DATA_HOME/EliteMeritTracker/db/merittracker.db    without LOCALAPPDATA (Linux)
 
-Outside the plugin folder. The updater skips data/ (load.py:251), but a manual
+Outside the plugin folder. The updater skips data/ (updater._copy_release), but a manual
 reinstall - delete the folder, unzip the release - does not, and merit history
 is the one thing that cannot be re-earned.
 

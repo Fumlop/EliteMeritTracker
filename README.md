@@ -58,7 +58,9 @@ server awards are detected and unwound — see `emt_core/duplicate.py`.
 - Sortable, filterable system table with in-place detail
 - Discord webhook reports, with a configurable message template
 - Or reports to a squadron report site (URL + API key in Settings): the Overview's
-  Report to site button sends what you earned since the site's current cycle began
+  Report to site button sends what you earned in the site's cycle week, Thursday
+  08:00 London to Thursday 08:00. Merits from after that week stay for the next
+  cycle; merits from before it are archived, not sent
 - CSV export of every tracked system
 - Auto-update from GitHub releases, stable or beta channel
 - Follows EDMC's theme; the status colours stay readable on any of them
@@ -99,7 +101,7 @@ nobody expects that to take their merit history with it.
 | `meta` | the pledge, the commander name, the migration report |
 | `merit_events` | every PowerplayMerits award and what the tracker did with it |
 | `merit_credits` | merits put on or taken off a system, with the journal time |
-| `merit_archive` | merits from before a report site's open cycle, kept instead of sent |
+| `merit_archive` | per site cycle: what was sent, and merits from before the cycle's week, kept unsent |
 
 Backups land in `db\backups\`, newest two kept, and are only written when the
 database passes an integrity check and has rows in it.

@@ -46,14 +46,14 @@ def press(widget, done):
         done("Nothing to report.", [])
         return
 
-    cycle = database.load_meta(CYCLE_KEY)
+    stored_cycle = database.load_meta(CYCLE_KEY)
     batch = database.load_meta(BATCH_KEY) or str(uuid.uuid4())
     database.save_meta(BATCH_KEY, batch)
     url, key = configPlugin.siteUrl.get(), configPlugin.siteApiKey.get()
     commander = database.commander()
     answers = queue.Queue()
     worker = threading.Thread(
-        target=_work, args=(answers, url, key, entries, batch, commander, cycle),
+        target=_work, args=(answers, url, key, entries, batch, commander, stored_cycle),
         name="emt-site-report", daemon=True)
     _busy = True
     worker.start()
@@ -62,13 +62,13 @@ def press(widget, done):
     _wait(widget.nametowidget("."), answers, batch, commander, done)
 
 
-def _work(answers, url, key, entries, batch, commander, cycle):
+def _work(answers, url, key, entries, batch, commander, stored_cycle):
     """The worker thread: always puts one Result, so the button never stays busy."""
     try:
-        result = site.report(url, key, entries, batch, commander, cycle)
+        result = site.report(url, key, entries, batch, commander, stored_cycle)
     except Exception as err:                  # site.report should not raise; if it does
         logger.error(f"site_report_crashed error={type(err).__name__}")
-        result = site.Result(cycle, "The report failed; counts kept - see the log.",
+        result = site.Result(stored_cycle, "The report failed; counts kept - see the log.",
                              batch=batch)
     answers.put(result)
 

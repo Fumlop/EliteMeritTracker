@@ -87,13 +87,7 @@ def _add_report_rows(frame, rows):
 
 
 def _add_option_rows(frame, rows):
-    """The report-on-jump and hide-stats checkboxes."""
-    nb.Checkbutton(
-        frame,
-        text="Report merits from source system to Discord on FSDJump",
-        variable=configPlugin.reportOnFSDJump
-    ).grid(row=next(rows), columnspan=2, sticky=tk.W)
-
+    """The hide-stats checkbox."""
     nb.Checkbutton(
         frame,
         text="Hide PowerPlay stats (Power, Rank, Total Merits) from main UI",
@@ -123,7 +117,7 @@ def _add_beta_rows(frame, rows):
     update_beta_status()
 
     def on_update_to_beta():
-        from load import update_to_prerelease, check_prerelease_available
+        from emt_core.updater import update_to_prerelease, check_prerelease_available
         prerelease = check_prerelease_available()
         if not prerelease:
             beta_status_label.config(text="No pre-release available")
@@ -134,7 +128,7 @@ def _add_beta_rows(frame, rows):
             update_beta_status()
 
     def on_revert_to_release():
-        from load import revert_to_release
+        from emt_core.updater import revert_to_release
         if revert_to_release():
             beta_status_label.config(text="Reverted to stable! Restart EDMC.")
             update_beta_status()

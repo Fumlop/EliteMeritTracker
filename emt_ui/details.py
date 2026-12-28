@@ -435,7 +435,7 @@ def _reported(message, changed):
 
 
 def _save(names):
-    """Write the reset systems and the ledger now, as load._save_now() does
+    """Write the reset systems and the ledger now, as autosave.save_now() does
     for a journal event. Without it the database kept the old merits until
     EDMC closed cleanly, and a crash brought them back. True if it went
     through."""
@@ -483,7 +483,7 @@ def _export_csv():
                     data.Merits,
                 ])
     except OSError as err:
-        logger.warning(f"could not write {path}: {err}")
+        logger.warning(f"csv_not_written error={type(err).__name__}")
         _state["status"] = f"Could not write {path}"
         _draw()
         return

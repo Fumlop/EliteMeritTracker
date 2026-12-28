@@ -279,7 +279,7 @@ class MeritLedger:
         `last_event` and `recent` are deliberately left out. Both are
         short-window duplicate guards; after a restart the window has passed.
 
-        No database here: the ledger stays pure and testable, and load.py
+        No database here: the ledger stays pure and testable, and autosave
         stores what this returns beside the other models.
         """
         return {

@@ -43,7 +43,7 @@ def record_merit_event(stamp, commander, power, total, gained, delta,
         return True
     except (sqlite3.Error, OSError, TypeError, ValueError) as err:
         # A lost log line must never cost the award it describes.
-        logger.warning(f"could not log the merit event: {err}")
+        logger.warning(f"merit_event_not_logged error={type(err).__name__}")
         return False
 
 
@@ -67,7 +67,7 @@ def merit_events(limit=None, commander=None, db=None):
 
         return events[::-1] if tail else events
     except (sqlite3.Error, OSError) as err:
-        logger.error(f"could not read the merit log: {err}")
+        logger.error(f"merit_events_unreadable error={type(err).__name__}")
         return []
 
 

@@ -103,7 +103,7 @@ def save_systems(rows, commander="", db=None):
 
         return True
     except (sqlite3.Error, OSError) as err:
-        logger.error(f"could not save systems: {err}")
+        logger.error(f"systems_not_saved error={type(err).__name__}")
         return False
 
 
@@ -120,7 +120,7 @@ def load_systems(commander="", db=None):
 
         return [json.loads(data) for (data,) in rows]
     except (sqlite3.Error, OSError, ValueError) as err:
-        logger.error(f"could not read systems: {err}")
+        logger.error(f"systems_unreadable error={type(err).__name__}")
         return []
 
 
@@ -157,7 +157,7 @@ def save_progress(rows, ledger_state, db=None):
 
         return True
     except (sqlite3.Error, OSError, TypeError, ValueError) as err:
-        logger.error(f"could not save progress: {err}")
+        logger.error(f"progress_not_saved error={type(err).__name__}")
         return False
 
 

@@ -12,9 +12,6 @@ from emt_core.logging import logger
 from emt_core.state import state
 from emt_core.tracking import follow_edmc_system
 from emt_core.updater import auto_update, checkVersion
-# Not used here: emt_ui/config.py imports these from load.
-from emt_core.updater import (  # noqa: F401
-    check_prerelease_available, revert_to_release, update_to_prerelease)
 from emt_models.backpack import load_backpack
 from emt_models.power import pledgedPower
 from emt_models.salvage import load_salvage
@@ -98,7 +95,6 @@ def plugin_stop():
     systems = None
     pledgedPower = None
     if configPlugin:
-        configPlugin.reportOnFSDJump = None
         configPlugin.discordHook = None
         configPlugin.siteUrl = None
         configPlugin.siteApiKey = None

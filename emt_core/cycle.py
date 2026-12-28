@@ -31,7 +31,7 @@ def week_start(moment):
 
 def week_end(start):
     """The tick after the week that begins at `start`: 7 days, give or take a BST hour."""
-    return week_start(start + timedelta(days=7, hours=2))
+    return _tick_on(start.date() + timedelta(days=7))
 
 
 def _tick_on(day):

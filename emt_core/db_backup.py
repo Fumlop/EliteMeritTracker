@@ -82,7 +82,7 @@ def _drop_old_backups(folder, keep):
         try:
             os.remove(os.path.join(folder, name))
         except OSError as err:
-            logger.warning(f"could not remove old backup {name}: {err}")
+            logger.warning(f"old_backup_not_removed error={type(err).__name__}")
 
 
 # Last, so this module loads whichever of it and database is imported first:

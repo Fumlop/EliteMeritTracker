@@ -20,7 +20,7 @@ def save_meta(key, value, db=None):
 
         return True
     except (sqlite3.Error, OSError, TypeError, ValueError) as err:
-        logger.error(f"could not save meta {key}: {err}")
+        logger.error(f"meta_not_saved key={key} error={type(err).__name__}")
         return False
 
 
@@ -33,7 +33,7 @@ def load_meta(key, default=None, db=None):
 
         return json.loads(row[0]) if row else default
     except (sqlite3.Error, OSError, ValueError) as err:
-        logger.error(f"could not read meta {key}: {err}")
+        logger.error(f"meta_unreadable key={key} error={type(err).__name__}")
         return default
 
 
@@ -61,7 +61,7 @@ def remember_commander(name, db=None):
 
 
 # The commander the models in memory were last read under. None until something
-# has been read. load.py compares it with commander() when LoadGame names the
+# has been read. tracking.follow_commander compares it with commander() when LoadGame names the
 # pilot, and reloads when they differ - without that the models keep one
 # commander's data and the next save writes it under another's name.
 _loaded = None
@@ -125,7 +125,7 @@ def adopt(name, db=None):
 
         return bool(moved)
     except (sqlite3.Error, OSError) as err:
-        logger.error(f"could not adopt rows for {name}: {err}")
+        logger.error(f"rows_not_adopted error={type(err).__name__}")
         return False
 
 

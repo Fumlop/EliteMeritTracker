@@ -13,7 +13,7 @@ server in lab/site-report/. The API key is never logged.
 """
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import List, Optional, Tuple
 from urllib.parse import urlparse
 
@@ -27,6 +27,8 @@ TIMEOUT_S = 10
 MAX_ENTRIES = 500            # per POST, the site's limit
 MAX_MERITS = 9_999_999       # per entry, the site's limit
 CYCLE_TRIES = 2              # a 409 naming another cycle: split again, once
+# A cycle started by hand up to this long before Thursday's tick still means the new week.
+EARLY_SWITCH = timedelta(hours=1)
 
 
 @dataclass
@@ -104,11 +106,11 @@ def _report_to_cycle(base, key, entries, batch, commander, stored_cycle):
     Returns:
         (Result, batch), or (None, batch) when a 409 names another cycle: try again.
     """
-    cycle = _call("GET", f"{base}{API}/cycle", key)
-    if cycle.kind != "ok":
-        return _failed(cycle, Result(stored_cycle, ""), batch), batch
+    answer = _call("GET", f"{base}{API}/cycle", key)
+    if answer.kind != "ok":
+        return _failed(answer, Result(stored_cycle, ""), batch), batch
 
-    current, starts = cycle.body.get("cycle_id"), cycle.body.get("starts_at")
+    current, starts = answer.body.get("cycle_id"), answer.body.get("starts_at")
     if not _is_cycle(current, starts):
         return Result(stored_cycle, "The site URL did not answer like the report site; "
                                     "counts kept - check the URL.", batch=batch), batch
@@ -163,9 +165,13 @@ def _is_cycle(cycle_id, starts_at):
 
 
 def week_of(starts_at):
-    """The game week holding the site cycle's start: (tick, next tick) as UTC stamps."""
+    """The game week holding the site cycle's start: (tick, next tick) as UTC stamps.
+
+    A start up to EARLY_SWITCH before a tick belongs to the week that tick begins.
+    """
     stamp = database.utc_stamp(starts_at, strict=True)
-    start = cycle.week_start(datetime.fromisoformat(stamp.replace("Z", "+00:00")))
+    moment = datetime.fromisoformat(stamp.replace("Z", "+00:00")) + EARLY_SWITCH
+    start = cycle.week_start(moment)
     end = cycle.week_end(start)
 
     return database.utc_stamp(start.isoformat()), database.utc_stamp(end.isoformat())
