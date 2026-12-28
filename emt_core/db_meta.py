@@ -122,7 +122,7 @@ def adopt(name, db=None):
                 _give_unowned(conn, table, name)
             if moved:
                 conn.execute(statement, ("commander", json.dumps(str(name))))
-                logger.info(f"adopted {moved} unowned rows for {name}")
+                logger.info(f"rows_adopted count={moved}")
 
         return bool(moved)
     except (sqlite3.Error, OSError) as err:

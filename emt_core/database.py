@@ -185,9 +185,7 @@ def _prepare(conn, path):
     statement = "PRAGMA user_version"
     version = conn.execute(statement).fetchone()[0]
     if version > SCHEMA_VERSION:
-        logger.warning(
-            f"{path} is schema {version}, this plugin knows {SCHEMA_VERSION}"
-        )
+        logger.warning(f"schema_newer file={version} plugin={SCHEMA_VERSION}")
         return
 
     if version == SCHEMA_VERSION:

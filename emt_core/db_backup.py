@@ -39,7 +39,7 @@ def backup(path=None, keep=database.BACKUPS_KEPT):
         _copy_checked(path, target + ".tmp")
         os.replace(target + ".tmp", target)
     except (sqlite3.Error, OSError) as err:
-        logger.warning(f"could not back up {path}: {err}")
+        logger.warning(f"backup_failed error={type(err).__name__}")
         with contextlib.suppress(OSError):
             os.remove(target + ".tmp")
         return None
