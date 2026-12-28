@@ -96,7 +96,8 @@ def apply(result, batch):
     """Put one press's Result into the model and the database.
 
     A failed archive write takes nothing older off; a failed save keeps the press's
-    batch_id, so the counts that come back at the next start are not sent twice.
+    batch_id, so the counts that come back at the next start are not sent twice. What
+    the site saved is archived under its cycle too, so every cycle keeps its history.
 
     Args:
         result: site.Result.
@@ -107,23 +108,48 @@ def apply(result, batch):
     """
     commander = database.commander()
     message = result.message
-    archived = not result.older or database.archive_cycle(
-        result.archive_cycle, commander, result.older, earned_before=result.starts_at)
+    batch = result.posted_batch or batch
+    archived = _archive_older(result, commander)
     if not archived:
         message += " - the older merits could not be archived and stay - see the log"
+
+    if result.saved and not _archive_saved(result, commander, batch):
+        message += " - what was sent could not be archived - see the log"
+
     older = [(name, merits) for name, _, merits in result.older] if archived else []
     changed = sorted({name for name in (_take_off(n, m) for n, m in older + result.saved)
                       if name})
-
     rows = [database.system_row(systems[name], commander) for name in changed]
     saved = database.save_progress(rows, merit_ledger.export_state())
     if not saved:
         message += " - the database write failed - see the log"
-    if archived and result.starts_at:
-        database.prune_credits(commander, result.starts_at)
+
+    if archived and result.week_start:
+        database.prune_credits(commander, result.week_start)
     database.save_meta(CYCLE_KEY, result.cycle_id)
     database.save_meta(BATCH_KEY, result.batch if saved else (result.batch or batch))
+
     return message, changed
+
+
+def _archive_older(result, commander):
+    """Archive the merits from before the cycle's week. True when there were none."""
+    if not result.older:
+        return True
+
+    return database.archive_cycle(result.archive_cycle, commander, result.older,
+                                  earned_before=result.week_start)
+
+
+def _archive_saved(result, commander, batch):
+    """Archive what the site saved under its cycle, with the address the system holds."""
+    entries = []
+    for name, merits in result.saved:
+        tracked = name if name in systems else _match(name)
+        address = getattr(systems.get(tracked), "SystemAddress", None)
+        entries.append((tracked or name, address, merits))
+
+    return database.archive_sent(result.cycle_id, commander, entries, batch)
 
 
 def _take_off(name, merits):

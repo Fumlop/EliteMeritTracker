@@ -52,8 +52,8 @@ PATH = os.path.join(DIR, "merittracker.db")
 # PRAGMA user_version. Every table is CREATE ... IF NOT EXISTS, so an older
 # file is upgraded by running the schema again.
 # 2: merit_archive. 3: merit_credits. 4: merit_archive.earned_before. 3 and 4 exist
-# because dev builds stamped files before those parts; a 1.x file goes straight to 4.
-SCHEMA_VERSION = 4
+# because dev builds stamped files before those parts. 5: merit_archive.sent and .batch.
+SCHEMA_VERSION = 5
 TIMEOUT_S = 5.0
 BACKUPS_KEPT = 2
 
@@ -107,7 +107,9 @@ CREATE TABLE IF NOT EXISTS merit_archive (
     address INTEGER,
     merits INTEGER NOT NULL,
     earned_before TEXT,
-    archived TEXT NOT NULL);
+    archived TEXT NOT NULL,
+    sent INTEGER NOT NULL DEFAULT 0,
+    batch TEXT);
 CREATE INDEX IF NOT EXISTS merit_archive_cycle ON merit_archive (cycle_id);
 
 CREATE TABLE IF NOT EXISTS merit_credits (
@@ -201,7 +203,9 @@ def _prepare(conn, path):
 
 # Columns added to a table after it first shipped: CREATE IF NOT EXISTS leaves an older
 # table as it was. merit_archive.earned_before came after dev builds of schema 2.
-ADDED_COLUMNS = (("merit_archive", "earned_before", "TEXT"),)
+ADDED_COLUMNS = (("merit_archive", "earned_before", "TEXT"),
+                 ("merit_archive", "sent", "INTEGER NOT NULL DEFAULT 0"),
+                 ("merit_archive", "batch", "TEXT"))
 
 
 def _add_missing_columns(conn):
@@ -229,7 +233,7 @@ from emt_core.db_inventory import save_inventory, load_inventory  # noqa: E402
 from emt_core.db_merit_events import (  # noqa: E402
     MERIT_EVENT_COLUMNS, record_merit_event, merit_events)
 from emt_core.db_credits import (  # noqa: E402
-    utc_stamp, archive_cycle, record_credit, record_correction, seed_credits,
+    utc_stamp, archive_cycle, archive_sent, record_credit, record_correction, seed_credits,
     credits_since, prune_credits)
 from emt_core.db_meta import (  # noqa: E402
     save_meta, load_meta, commander, remember_commander, loaded_commander, mark_loaded,

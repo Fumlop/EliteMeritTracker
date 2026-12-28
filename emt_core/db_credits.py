@@ -52,7 +52,7 @@ def archive_cycle(cycle_id, commander, entries, earned_before=None, db=None):
 
         return True
     except (sqlite3.Error, OSError, TypeError, ValueError) as err:
-        logger.error(f"could not archive cycle {cycle_id}: {err}")
+        logger.error(f"cycle_not_archived cycle={cycle_id} error={type(err).__name__}")
         return False
 
 
@@ -132,6 +132,40 @@ def seed_credits(commander, holdings, db=None):
     except (sqlite3.Error, OSError, TypeError, ValueError) as err:
         logger.warning(f"credits_not_seeded error={type(err).__name__}")
         return 0
+
+
+def archive_sent(cycle_id, commander, entries, batch, db=None):
+    """Keep what the site saved, under its cycle, once per batch: a repeated 200 for a
+    batch already archived writes nothing.
+
+    Args:
+        cycle_id: The site cycle the merits went to.
+        commander: Commander name, '' when unknown.
+        entries: [(name, address or None, merits), ...].
+        batch: The batch_id they were sent with.
+        db: Database file.
+
+    Returns:
+        True if the rows are in the archive, written now or before.
+    """
+    stamp = utc_stamp(None)
+    rows = [(cycle_id, commander, name, address, int(merits), stamp, batch)
+            for name, address, merits in entries]
+    seen = "SELECT COUNT(*) FROM merit_archive WHERE sent = 1 AND batch = ?"
+    insert = ("INSERT INTO merit_archive "
+              "(cycle_id, commander, name, address, merits, archived, sent, batch) "
+              "VALUES (?, ?, ?, ?, ?, ?, 1, ?)")
+    try:
+        with database.connect(db) as conn:
+            if conn.execute(seen, (batch,)).fetchone()[0]:
+                return True
+
+            conn.executemany(insert, rows)
+
+        return True
+    except (sqlite3.Error, OSError, TypeError, ValueError) as err:
+        logger.error(f"sent_not_archived cycle={cycle_id} error={type(err).__name__}")
+        return False
 
 
 def credits_since(commander, since, db=None):
