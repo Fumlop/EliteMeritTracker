@@ -12,6 +12,7 @@ class PluginState:
         self.current_system = None  # Currently flying StarSystem object
         self.commander = ""
         self.need_location_validation = False  # True after restart, cleared after first Location/FSDJump
+        self.event_stamp = None  # journal timestamp of the line being handled
 
         # UI state
         self.parent = None

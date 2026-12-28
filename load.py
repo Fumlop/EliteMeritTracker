@@ -28,10 +28,6 @@ from emt_core.state import state
 # The EDMC plugin registry reads a VERSION constant or a __version__ dunder off
 # the plugin, and the plugin is this file. The number itself stays where it has
 # always lived, on configPlugin, so there is one place to change it.
-#
-# Note for the registry entry: this scheme is not semantic versioning - four
-# components and a leading v - and pluginVer is specified as a semver string.
-# See edmc.md in the RhinoSpotter repo for what that needs deciding.
 VERSION = configPlugin.version
 __version__ = VERSION
 
@@ -365,10 +361,7 @@ def check_prerelease_available():
         return None
 
     try:
-        prerelease_version = parse_version(data['tag_name'])
-        current_version = parse_version(configPlugin.version)
-
-        if prerelease_version > current_version:
+        if version_newer(data['tag_name'], configPlugin.version):
             return data['tag_name']
         return None
     except Exception as e:
@@ -381,9 +374,34 @@ def restart_edmc():
     trackerFrame.destroy_tracker_frame()
     os._exit(0)  # Terminate the current Python process
 
-def parse_version(version_str):
-    """Parse version string to tuple of integers"""
-    return tuple(int(part) for part in re.findall(r'\d+', version_str))
+# A tag: an optional v, dotted numbers, then anything else marks a pre-release.
+TAG_PATTERN = re.compile(r'v?(\d+(?:\.\d+)*)(.*)')
+
+
+def parse_version(tag):
+    """'v5.0.1-beta2' -> ((5, 0, 1), 0, (2,)): sortable, a release after its pre-releases.
+
+    Trailing zeros are dropped, so v5.0 and v5.0.0 are the same. Old five-part tags
+    (v0.4.400.4.000) parse the same way. Raises ValueError for a tag with no number.
+    """
+    match = TAG_PATTERN.fullmatch(tag or '')
+    if not match:
+        raise ValueError(f"not a version tag: {tag!r}")
+
+    release = [int(part) for part in match.group(1).split('.')]
+    while release and release[-1] == 0:
+        release.pop()
+    suffix = match.group(2)
+    if not suffix:
+        return (tuple(release), 1, ())
+
+    pre = tuple(int(part) for part in re.findall(r'\d+', suffix))
+    return (tuple(release), 0, pre)
+
+
+def version_newer(latest, current):
+    """Whether tag `latest` is a later version than tag `current`. Raises ValueError."""
+    return parse_version(latest) > parse_version(current)
 
 
 def report_on_FSD(sourceSystem):
@@ -430,11 +448,10 @@ def checkVersion():
         return -1
 
     try:
-        latest_version = parse_version(data['tag_name'])
-        current_version = parse_version(configPlugin.version)
-        logger.info(f'Version check: current={current_version}, latest={latest_version}')
-        
-        return 0 if current_version >= latest_version else 1
+        latest = data['tag_name']
+        logger.info(f'version_check current={configPlugin.version} latest={latest}')
+
+        return 1 if version_newer(latest, configPlugin.version) else 0
     except Exception as e:
         logger.exception('Error parsing version data')
         return -1
@@ -442,6 +459,10 @@ def checkVersion():
 
 def plugin_start3(plugin_dir):
     logger.info("EliteMeritTracker plugin starting")
+
+    # Linux: the data folder moved from ~/EliteMeritTracker to XDG_DATA_HOME.
+    # First, before migrate.run() creates the new folder.
+    database.adopt_legacy()
 
     # Clean up legacy folders/files from older versions
     _cleanup_legacy_files(plugin_dir)
@@ -498,6 +519,8 @@ def plugin_stop():
     if configPlugin:
         configPlugin.reportOnFSDJump = None
         configPlugin.discordHook = None
+        configPlugin.siteUrl = None
+        configPlugin.siteApiKey = None
         configPlugin.copyText = None
         configPlugin = None
     trackerFrame = None
@@ -655,6 +678,9 @@ def apply_merit_correction(merits: int):
             logger.warning(f"Merit correction for {system_name} clamped: {amount} owed, {removed} available")
         else:
             logger.info(f"Merit correction: {system_name} -{removed}")
+        if removed:
+            database.record_correction(state.event_stamp, database.commander(),
+                                       system_name, removed)
 
 
 def apply_merit_restore(restored):
@@ -666,6 +692,12 @@ def apply_merit_restore(restored):
     for system_name, amount in restored:
         logger.info(f"Merit restore: {system_name} +{amount}")
         update_system_merits(amount, system_name=system_name)
+
+
+def _record_credit(system_name, merits):
+    """Stamp merits put on or taken off a system, for the site report's cycle split."""
+    if system_name and merits:
+        database.record_credit(state.event_stamp, database.commander(), system_name, merits)
 
 
 def update_system_merits(merits_value, system_name: str = None, apply_cargo_formula: bool = False, update_ui: bool = False):
@@ -711,6 +743,7 @@ def update_system_merits(merits_value, system_name: str = None, apply_cargo_form
 
     # Remember the attribution so a later server correction hits the right system
     merit_ledger.record(target, merits)
+    _record_credit(target, merits)
 
     # Update UI if requested
     if update_ui:
@@ -718,9 +751,10 @@ def update_system_merits(merits_value, system_name: str = None, apply_cargo_form
 
 def prefs_changed(cmdr, is_beta):
     configPlugin.dumpConfig()
-    # Refresh UI to apply hide_stats setting
-    if trackerFrame and state.current_system:
-        trackerFrame.update_display(state.current_system)
+    # Refresh UI to apply hide_stats setting and a theme switch. after_idle:
+    # EDMC may apply the new theme after calling prefs_changed.
+    if trackerFrame and trackerFrame.frame:
+        trackerFrame.frame.after_idle(trackerFrame.apply_theme)
            
 def _log_merit_event(entry, system, before, uncredited, restored, credited):
     """Write one PowerplayMerits decision to the merit_events log.
@@ -802,6 +836,7 @@ def journal_entry(cmdr, is_beta, system, station, entry, game_state):
     # restored whatever system was Active at the last shutdown, and that is the
     # wrong one if you jumped while it was closed.
     follow_edmc_system(system)
+    state.event_stamp = entry.get('timestamp')
 
     if entry['event'] in ['LoadGame']:
         state.commander = entry.get('Commander', "")

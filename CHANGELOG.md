@@ -4,7 +4,34 @@ All notable changes to EliteMeritTracker will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Report to a squadron site. Settings has a report site URL and API key beside the
+  Discord webhook; fill one side or the other. The Overview's Report to site button
+  sends, per system, the merits earned since the site's open cycle began, and takes
+  off exactly what the site saved. Merits from before that cycle go to a local
+  archive, never to the site. A press that got no answer is sent again with the same
+  batch id, so the site cannot count it twice. First real press, 2026-12-28: 2
+  systems, 74,961 merits, both on the site as sent.
+- Every merit put on or taken off a system is logged with its journal time
+  (`merit_credits`): what the site report splits a cycle by. Merits held before
+  this version count as earned at its first start.
+- Systems keep the journal's SystemAddress.
+
 ### Changed
+- Version numbers are semantic from this release, v5.0.0; the old tags were
+  v0.4.400.x.xxx. Every old install sees 5.0.0 as newer. The update check now
+  orders a pre-release before its release: v5.0.1-beta1 used to read as newer
+  than v5.0.1, so beta testers were never offered the final.
+- `lab/` is no longer in the repo: experiments and E2E scripts stay local.
+- The Overview window and its dialogs use RhinoSpotter's colours - dark navy, light
+  text, sky-blue accent - whatever EDMC's theme; the EDMC panel still follows it.
+  Its buttons are flat with a 1 px edge, 34 px tall instead of 26, in 10 pt, and
+  widen to fit their label.
+- Database schema 4: tables `merit_credits` and `merit_archive`. An older file is
+  upgraded at the first start.
+- Linux: the database moved from `~/EliteMeritTracker` to
+  `$XDG_DATA_HOME/EliteMeritTracker` (`~/.local/share` when unset). The first start
+  copies the old folder over once and leaves it in place.
 - The Overview window is two tabs, Session and Shiplocker. The Systems tab,
   every system flown through with filters, sort and folds, is gone: the
   Session tab already lists the systems holding merits. Its fold detail -
@@ -13,6 +40,10 @@ All notable changes to EliteMeritTracker will be documented in this file.
 - Each Session row carries the control-progress bar the Systems fold showed.
 
 ### Fixed
+- EDMC's default (light) theme: the panel read EDMC's colour names as unreadable and
+  fell back to orange on black colours, and its green, red and orange status text was
+  unreadable on light grey. Every text colour now clears 4.5:1 there, and the panel
+  recolours itself once EDMC has applied its theme - EDMC builds plugin panels first.
 - Reset and Reset all in the Overview wrote nothing to the database. The
   merits stayed zero only until EDMC was killed, then came back; only the
   main panel's dustbin saved. Both now write the systems and the ledger at

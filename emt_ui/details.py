@@ -16,6 +16,7 @@ fixed tags for how a system is doing.
 import csv
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+from tkinter import font as tkfont
 
 from emt_core import database
 from emt_core.config import configPlugin
@@ -24,7 +25,8 @@ from emt_core.logging import logger
 from emt_core.report import report
 from emt_models.power import pledgedPower
 from emt_models.system import systems
-from emt_ui.palette import TAGS, get_theme_colors, row_tag
+from emt_ui import site_report
+from emt_ui.palette import TAGS, row_tag, window_colors
 
 FONT = "Segoe UI"
 
@@ -77,7 +79,7 @@ def show_power_info(parent, pp=None, sy=None, tracker_frame=None):
 
     _window = tk.Toplevel(parent)
     _window.title("EliteMeritTracker - Overview")
-    _window.configure(background=get_theme_colors()['bg'])
+    _window.configure(background=window_colors()['bg'])
     _window.bind("<Destroy>", _log_destroy, add="+")
     _window.bind("<Escape>", lambda event: _window.destroy())
     _size(_window)
@@ -153,7 +155,7 @@ def _draw():
     """Build the tab bar and the active tab into the empty window."""
     if not is_open():
         return
-    colors = get_theme_colors()
+    colors = window_colors()
     _remember_scroll()
     _clear(_window)
     _window.configure(background=colors['bg'])
@@ -226,6 +228,9 @@ def _session_tab(parent, colors):
     bar.pack(side="bottom", fill="x", padx=18, pady=10)
     RoundedButton(bar, "Copy all systems", _copy_all, colors, 130).pack(side="left", padx=(0, 8))
     RoundedButton(bar, "Export CSV", _export_csv, colors, 100).pack(side="left")
+    if site_report.configured():
+        RoundedButton(bar, "Report to site", _report_to_site, colors, 120).pack(
+            side="left", padx=(8, 0))
     RoundedButton(bar, "Reset all", _reset_all, colors, 90).pack(side="right")
 
     inner = _scrollable(parent, "session", colors)
@@ -474,6 +479,20 @@ def _reset_all():
     _draw()
 
 
+def _report_to_site():
+    """Send every system with merits to the report site; the status line says how it went."""
+    _state["status"] = "Reporting to the site..."
+    _draw()
+    site_report.press(_window, _reported)
+
+
+def _reported(message, changed):
+    _state["status"] = message
+    if changed:
+        _refresh_tracker(None)
+    _draw()
+
+
 def _save(names):
     """Write the reset systems and the ledger now, as load._save_now() does
     for a journal event. Without it the database kept the old merits until
@@ -571,7 +590,7 @@ def _ask_count(title, current):
 
     One dialog for both tables, where there used to be two near-identical ones.
     """
-    colors = get_theme_colors()
+    colors = window_colors()
     box = tk.Toplevel(_window)
     box.title("Count")
     box.configure(background=colors['bg'])
@@ -622,7 +641,7 @@ def _add_bag_entry(bag):
     else:
         from emt_ppdata.acquisition import VALID_ACQUISITION_DATA_TYPES as types
 
-    colors = get_theme_colors()
+    colors = window_colors()
     box = tk.Toplevel(_window)
     box.title("Add entry")
     box.configure(background=colors['bg'])
@@ -688,19 +707,26 @@ def _centre_over(box, parent):
 
 
 class RoundedButton(tk.Canvas):
-    """The plugin's button: a rounded rectangle drawn on a canvas, because
-    tk.Button has no corner radius."""
+    """The plugin's button, in RhinoSpotter's look: a flat panel-coloured face with a
+    1 px edge, lit and accent-edged under the pointer. Drawn on a canvas, because
+    tk.Button has no corner radius.
 
-    def __init__(self, parent, text, command, colors, width=100, height=26,
-                 radius=6, **kwargs):
-        super().__init__(parent, width=width, height=height, highlightthickness=0,
+    `width` is the least width: a longer label widens the button to fit.
+    """
+
+    HEIGHT = 34                 # px; was 26
+    PAD_X = 18                  # px each side of the label
+    RADIUS = 5
+
+    def __init__(self, parent, text, command, colors, width=100, **kwargs):
+        self.label_font = tkfont.Font(family=FONT, size=10)
+        width = max(width, self.label_font.measure(text) + 2 * self.PAD_X)
+        super().__init__(parent, width=width, height=self.HEIGHT, highlightthickness=0,
                          background=colors['bg'], **kwargs)
         self.text = text
         self.command = command
         self.colors = colors
         self.btn_width = width
-        self.btn_height = height
-        self.radius = radius
         self.hover = False
         self._draw_button()
         self.bind("<Enter>", self._on_enter)
@@ -721,13 +747,16 @@ class RoundedButton(tk.Canvas):
         self.create_rectangle(x1, y1 + r, x2, y2 - r, fill=fill, outline=fill)
 
     def _draw_button(self):
-        fill = self.colors['highlight'] if self.hover else self.colors['button_bg']
-        text_color = self.colors['bg'] if self.hover else self.colors['fg']
+        colors = self.colors
+        edge = colors.get('highlight') if self.hover else colors.get('edge', colors['muted'])
+        face = colors.get('lit') if self.hover else colors.get('panel', colors['button_bg'])
+        right, bottom = self.btn_width - 1, self.HEIGHT - 1
         self.delete("all")
-        self._draw_rounded_rect(1, 1, self.btn_width - 1, self.btn_height - 1,
-                                self.radius, fill)
-        self.create_text(self.btn_width / 2, self.btn_height / 2, text=self.text,
-                         fill=text_color, font=(FONT, 9))
+        # The edge is the outer shape, the face the same shape 1 px inside it.
+        self._draw_rounded_rect(0, 0, right, bottom, self.RADIUS, edge)
+        self._draw_rounded_rect(1, 1, right - 1, bottom - 1, self.RADIUS - 1, face)
+        self.create_text(self.btn_width / 2, self.HEIGHT / 2, text=self.text,
+                         fill=colors['fg'], font=self.label_font)
 
     def _on_enter(self, event):
         self.hover = True

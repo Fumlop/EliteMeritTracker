@@ -62,6 +62,21 @@ class TestSchema:
         with database.connect(db) as conn:
             assert conn.execute("SELECT COUNT(*) FROM systems").fetchone()[0] == 1
 
+    def test_a_version_1_file_gets_the_archive_table(self, db):
+        os.makedirs(os.path.dirname(db))
+        with sqlite3.connect(db) as raw:
+            raw.executescript(database.SCHEMA.split("CREATE TABLE IF NOT EXISTS merit_archive")[0])
+            raw.execute("INSERT INTO meta (key, value) VALUES ('commander', '\"Cmdr One\"')")
+            raw.execute("PRAGMA user_version = 1")
+        assert database.archive_cycle(11, "Cmdr One", [("Mbutsi", 2871051298217, 1200)], db)
+        with database.connect(db) as conn:
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            archived = conn.execute(
+                "SELECT cycle_id, commander, name, address, merits FROM merit_archive").fetchall()
+        assert version == database.SCHEMA_VERSION
+        assert archived == [(11, "Cmdr One", "Mbutsi", 2871051298217, 1200)]
+        assert database.load_meta("commander", db=db) == "Cmdr One"
+
     def test_a_newer_schema_warns_but_still_opens(self, db):
         with database.connect(db):
             pass
@@ -176,3 +191,97 @@ class TestBackup:
         database.backup(db)
         folder = os.path.join(os.path.dirname(db), "backups")
         assert not [name for name in os.listdir(folder) if name.endswith(".tmp")]
+
+
+class TestDataFolder:
+    """Where the database lives: LOCALAPPDATA on Windows, XDG_DATA_HOME elsewhere."""
+
+    def test_windows_uses_localappdata(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+        assert database._root() == os.path.join(str(tmp_path), "EliteMeritTracker")
+
+    def test_linux_uses_xdg_data_home(self, monkeypatch, tmp_path):
+        monkeypatch.delenv("LOCALAPPDATA", raising=False)
+        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+        assert database._root() == os.path.join(str(tmp_path), "EliteMeritTracker")
+
+    def test_linux_without_xdg_uses_local_share(self, monkeypatch):
+        monkeypatch.delenv("LOCALAPPDATA", raising=False)
+        monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+        expected = os.path.join(os.path.expanduser("~"), ".local", "share", "EliteMeritTracker")
+        assert database._root() == expected
+
+
+class TestAdoptLegacy:
+    """The one copy from ~/EliteMeritTracker to the XDG folder on Linux."""
+
+    @pytest.fixture
+    def linux(self, monkeypatch, tmp_path):
+        monkeypatch.delenv("LOCALAPPDATA", raising=False)
+        legacy = tmp_path / "home" / "EliteMeritTracker"
+        (legacy / "db").mkdir(parents=True)
+        (legacy / "db" / "merittracker.db").write_bytes(b"merits")
+        return str(tmp_path / "share" / "EliteMeritTracker"), str(legacy)
+
+    def test_copies_once_and_keeps_the_legacy_folder(self, linux):
+        root, legacy = linux
+        assert database.adopt_legacy(root, legacy) == root
+        with open(os.path.join(root, "db", "merittracker.db"), "rb") as copied:
+            assert copied.read() == b"merits"
+        assert os.path.isfile(os.path.join(legacy, "db", "merittracker.db"))
+
+    def test_leaves_an_existing_root_alone(self, linux):
+        root, legacy = linux
+        os.makedirs(root)
+        assert database.adopt_legacy(root, legacy) is None
+        assert os.listdir(root) == []
+
+    def test_does_nothing_on_windows(self, linux, monkeypatch, tmp_path):
+        root, legacy = linux
+        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+        assert database.adopt_legacy(root, legacy) is None
+        assert not os.path.exists(root)
+
+    def test_does_nothing_without_a_legacy_folder(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("LOCALAPPDATA", raising=False)
+        root = str(tmp_path / "share" / "EliteMeritTracker")
+        assert database.adopt_legacy(root, str(tmp_path / "missing")) is None
+        assert not os.path.exists(root)
+
+    def test_a_failed_copy_leaves_no_half_root(self, linux, monkeypatch):
+        root, legacy = linux
+
+        def broken(source, target):
+            os.makedirs(target)
+            raise OSError("disk full")
+
+        monkeypatch.setattr(database.shutil, "copytree", broken)
+        assert database.adopt_legacy(root, legacy) is None
+        assert not os.path.exists(root)
+        assert not os.path.exists(root + ".tmp")
+
+
+class TestSchemaThree:
+    def test_a_version_2_file_without_credits_gets_them(self, db):
+        os.makedirs(os.path.dirname(db))
+        version_2 = database.SCHEMA.split("CREATE TABLE IF NOT EXISTS merit_credits")[0]
+        with sqlite3.connect(db) as raw:
+            raw.executescript(version_2)
+            raw.execute("PRAGMA user_version = 2")
+        assert database.record_credit("2026-12-28T21:44:31Z", "Cmdr One", "Purukuna", 120, db)
+        assert database.credits_since("Cmdr One", "2026-12-24T07:00:00+00:00", db) == {
+            "Purukuna": 120}
+
+    def test_an_archive_table_without_earned_before_gets_it(self, db):
+        os.makedirs(os.path.dirname(db))
+        with sqlite3.connect(db) as raw:
+            raw.executescript(database.SCHEMA.split("CREATE TABLE IF NOT EXISTS merit_archive")[0])
+            raw.execute("CREATE TABLE merit_archive (id INTEGER PRIMARY KEY, cycle_id INTEGER, "
+                        "commander TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, "
+                        "address INTEGER, merits INTEGER NOT NULL, archived TEXT NOT NULL)")
+            raw.execute("PRAGMA user_version = 2")
+        assert database.archive_cycle(1, "Cmdr One", [("Purukuna", None, 50)],
+                                      earned_before="2026-12-24T07:00:00+00:00", db=db)
+        with database.connect(db) as conn:
+            row = conn.execute("SELECT name, merits, earned_before FROM merit_archive").fetchone()
+        assert row == ("Purukuna", 50, "2026-12-24T07:00:00Z")

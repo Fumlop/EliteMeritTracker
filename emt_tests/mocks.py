@@ -102,7 +102,9 @@ tkinter_module.__name__ = 'tkinter'
 ttk_module = MagicMock()
 filedialog_module = MagicMock()
 messagebox_module = MagicMock()
+font_module = MagicMock()
 tkinter_module.ttk = ttk_module
+tkinter_module.font = font_module
 tkinter_module.filedialog = filedialog_module
 tkinter_module.messagebox = messagebox_module
 
@@ -111,6 +113,7 @@ sys.modules['tkinter'] = tkinter_module
 sys.modules['tkinter.ttk'] = ttk_module
 sys.modules['tkinter.filedialog'] = filedialog_module
 sys.modules['tkinter.messagebox'] = messagebox_module
+sys.modules['tkinter.font'] = font_module
 sys.modules['config'] = config_module
 sys.modules['EDMCLogging'] = MagicMock()
 sys.modules['theme'] = MagicMock()

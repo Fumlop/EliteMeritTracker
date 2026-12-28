@@ -57,6 +57,8 @@ server awards are detected and unwound — see `emt_core/duplicate.py`.
 - Session and total merit counters in the EDMC panel
 - Sortable, filterable system table with in-place detail
 - Discord webhook reports, with a configurable message template
+- Or reports to a squadron report site (URL + API key in Settings): the Overview's
+  Report to site button sends what you earned since the site's current cycle began
 - CSV export of every tracked system
 - Auto-update from GitHub releases, stable or beta channel
 - Follows EDMC's theme; the status colours stay readable on any of them
@@ -80,8 +82,12 @@ not in the plugin folder (see below), so it survives either way.
 ## Where your data lives
 
 ```
-%LOCALAPPDATA%\EliteMeritTracker\db\merittracker.db
+%LOCALAPPDATA%\EliteMeritTracker\db\merittracker.db                 Windows
+$XDG_DATA_HOME/EliteMeritTracker/db/merittracker.db                  Linux (~/.local/share when unset)
 ```
+
+On Linux, versions up to 4.x kept it in `~/EliteMeritTracker`. The first start of
+5.0 copies that folder over once and leaves the old one where it is.
 
 Outside the plugin folder, on purpose: a reinstall replaces the plugin, and
 nobody expects that to take their merit history with it.
@@ -91,6 +97,9 @@ nobody expects that to take their merit history with it.
 | `systems` | one row per system per commander, the whole record as JSON |
 | `inventory` | the three data bags and salvage, per item and system |
 | `meta` | the pledge, the commander name, the migration report |
+| `merit_events` | every PowerplayMerits award and what the tracker did with it |
+| `merit_credits` | merits put on or taken off a system, with the journal time |
+| `merit_archive` | merits from before a report site's open cycle, kept instead of sent |
 
 Backups land in `db\backups\`, newest two kept, and are only written when the
 database passes an integrity check and has rows in it.
@@ -106,8 +115,15 @@ go back, remove the `db` folder and downgrade — the JSON is still there.
 
 ## Privacy
 
-Everything stays on your machine. The only outbound traffic is the GitHub
-version check and, if you configure one, your own Discord webhook.
+Everything stays on your machine unless you configure a target. Outbound traffic:
+
+- the GitHub version check;
+- your own Discord webhook, if you fill it in;
+- a report site, if you fill in its URL and API key: on each Report to site press,
+  per system the name, the journal's system address and the merits. The key is
+  sent as a header over https, never logged.
+
+Discord and a report site are either/or: Settings lets you fill one of them.
 
 ## Development
 

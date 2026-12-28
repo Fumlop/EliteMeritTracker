@@ -230,3 +230,6 @@ backup_legacy/
 # where anything worth keeping ends up.
 plan/
 HANDOVER.md
+
+# Experiments, mockups, E2E scripts and their output: local only (user, 2026-12-28).
+lab/

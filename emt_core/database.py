@@ -1,6 +1,7 @@
 r"""SQLite store for systems, merit events and inventory.
 
     %LOCALAPPDATA%\EliteMeritTracker\db\merittracker.db
+    $XDG_DATA_HOME/EliteMeritTracker/db/merittracker.db    without LOCALAPPDATA (Linux)
 
 Outside the plugin folder. The updater skips data/ (load.py:251), but a manual
 reinstall - delete the folder, unzip the release - does not, and merit history
@@ -20,21 +21,36 @@ importing it here would be a cycle. Tests in emt_tests/test_database.py.
 import contextlib
 import json
 import os
+import shutil
 import sqlite3
 from datetime import datetime, timezone
 
 from emt_core.logging import logger
 
-ROOT = os.path.join(
-    os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"),
-    "EliteMeritTracker",
-)
+
+
+def _root():
+    """%LOCALAPPDATA%\\EliteMeritTracker; without it $XDG_DATA_HOME/EliteMeritTracker,
+    ~/.local/share when unset. Flatpak sets XDG_DATA_HOME to ~/.var/app/<id>/data.
+    The same rule as RhinoSpotter's rs_core/database.py."""
+    if os.environ.get("LOCALAPPDATA"):
+        return os.path.join(os.environ["LOCALAPPDATA"], "EliteMeritTracker")
+    data_home = (os.environ.get("XDG_DATA_HOME")
+                 or os.path.join(os.path.expanduser("~"), ".local", "share"))
+    return os.path.join(data_home, "EliteMeritTracker")
+
+
+ROOT = _root()
+# ROOT without LOCALAPPDATA up to 4.x: the home folder itself. Read by adopt_legacy().
+LEGACY_ROOT = os.path.join(os.path.expanduser("~"), "EliteMeritTracker")
 DIR = os.path.join(ROOT, "db")
 PATH = os.path.join(DIR, "merittracker.db")
 
 # PRAGMA user_version. Every table is CREATE ... IF NOT EXISTS, so an older
 # file is upgraded by running the schema again.
-SCHEMA_VERSION = 1
+# 2: merit_archive. 3: merit_credits. 4: merit_archive.earned_before. 3 and 4 exist
+# because dev builds stamped files before those parts; a 1.x file goes straight to 4.
+SCHEMA_VERSION = 4
 TIMEOUT_S = 5.0
 BACKUPS_KEPT = 2
 
@@ -79,6 +95,25 @@ CREATE TABLE IF NOT EXISTS inventory (
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT);
+
+CREATE TABLE IF NOT EXISTS merit_archive (
+    id INTEGER PRIMARY KEY,
+    cycle_id INTEGER,
+    commander TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL,
+    address INTEGER,
+    merits INTEGER NOT NULL,
+    earned_before TEXT,
+    archived TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS merit_archive_cycle ON merit_archive (cycle_id);
+
+CREATE TABLE IF NOT EXISTS merit_credits (
+    id INTEGER PRIMARY KEY,
+    commander TEXT NOT NULL DEFAULT '',
+    system TEXT NOT NULL,
+    stamp TEXT NOT NULL,
+    merits INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS merit_credits_stamp ON merit_credits (commander, stamp);
 """
 
 # inventory.kind. The three backpack bags keep their attribute names from
@@ -111,6 +146,35 @@ def connect(path=None):
         conn.close()
 
 
+def adopt_legacy(root=None, legacy=None):
+    """Copy LEGACY_ROOT to ROOT once, before anything opens the database.
+
+    Only without LOCALAPPDATA and with ROOT absent. Through ROOT.tmp, so a
+    failed copy leaves no half ROOT. Not retried: the start then creates an
+    empty ROOT. LEGACY_ROOT is left as it is.
+
+    Returns:
+        ROOT if copied, otherwise None.
+    """
+    root, legacy = root or ROOT, legacy or LEGACY_ROOT
+    if os.environ.get("LOCALAPPDATA") or os.path.exists(root) or not os.path.isdir(legacy):
+        return None
+
+    temp = root + ".tmp"
+    try:
+        shutil.rmtree(temp, ignore_errors=True)
+        shutil.copytree(legacy, temp)
+        os.replace(temp, root)
+    except (OSError, shutil.Error) as err:
+        logger.warning(f"legacy_copy_failed error={type(err).__name__} - not retried; "
+                       f"copy ~/EliteMeritTracker to the XDG data folder by hand with EDMC closed")
+        shutil.rmtree(temp, ignore_errors=True)
+        return None
+
+    logger.info("legacy_copied from=~/EliteMeritTracker to=XDG_DATA_HOME/EliteMeritTracker")
+    return root
+
+
 def _prepare(conn, path):
     """Create or upgrade the schema. Runs outside the caller's transaction,
     because PRAGMA journal_mode cannot be set inside one."""
@@ -119,11 +183,26 @@ def _prepare(conn, path):
         if version == 0:
             conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(SCHEMA)
+        _add_missing_columns(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     elif version > SCHEMA_VERSION:
         logger.warning(
             f"{path} is schema {version}, this plugin knows {SCHEMA_VERSION}"
         )
+
+
+# Columns added to a table after it first shipped: CREATE IF NOT EXISTS leaves an older
+# table as it was. merit_archive.earned_before came after dev builds of schema 2.
+ADDED_COLUMNS = (("merit_archive", "earned_before", "TEXT"),)
+
+
+def _add_missing_columns(conn):
+    """ALTER TABLE for every ADDED_COLUMNS entry the file does not have yet."""
+    for table, column, kind in ADDED_COLUMNS:
+        statement = f"PRAGMA table_info({table})"
+        present = {row[1] for row in conn.execute(statement)}
+        if column not in present:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
 
 SYSTEM_COLUMNS = ("name", "commander", "power", "state", "merits", "progress",
@@ -392,6 +471,150 @@ def save_progress(rows, ledger_state, db=None):
         return False
 
 
+def utc_stamp(stamp, strict=False):
+    """A journal or site timestamp as 'YYYY-MM-DDTHH:MM:SSZ', which sorts as text.
+
+    Takes '...Z' and '...+00:00'. None or unreadable -> now, or None when `strict`.
+    """
+    try:
+        moment = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    except ValueError:
+        if strict:
+            return None
+        moment = datetime.now(timezone.utc)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def archive_cycle(cycle_id, commander, entries, earned_before=None, db=None):
+    """Keep merits the report site will not take: earned before its open cycle began.
+
+    Args:
+        cycle_id: The site cycle they belonged to, or None if unknown.
+        commander: Commander name, '' when unknown.
+        entries: [(name, address or None, merits), ...].
+        earned_before: The starts_at they were earned before, or None.
+        db: Database file.
+
+    Returns:
+        True if the rows were written.
+    """
+    stamp = utc_stamp(None)
+    before = utc_stamp(earned_before) if earned_before else None
+    rows = [(cycle_id, commander, name, address, int(merits), before, stamp)
+            for name, address, merits in entries]
+    statement = ("INSERT INTO merit_archive "
+                 "(cycle_id, commander, name, address, merits, earned_before, archived) "
+                 "VALUES (?, ?, ?, ?, ?, ?, ?)")
+    try:
+        with connect(db) as conn:
+            conn.executemany(statement, rows)
+        return True
+    except (sqlite3.Error, OSError, TypeError, ValueError) as err:
+        logger.error(f"could not archive cycle {cycle_id}: {err}")
+        return False
+
+
+def record_credit(stamp, commander, system, merits, db=None):
+    """Log merits put on (or, negative, taken off) a system, with the journal stamp.
+
+    What the site report splits a cycle by: emt_core/site.py sends only what was
+    earned since the open cycle began. A lost row costs the split, never the award.
+
+    Returns:
+        True if the row was written.
+    """
+    statement = ("INSERT INTO merit_credits (commander, system, stamp, merits) "
+                 "VALUES (?, ?, ?, ?)")
+    try:
+        with connect(db) as conn:
+            conn.execute(statement, (commander, system, utc_stamp(stamp), int(merits)))
+        return True
+    except (sqlite3.Error, OSError, TypeError, ValueError) as err:
+        logger.warning(f"credit_not_logged error={type(err).__name__}")
+        return False
+
+
+def record_correction(stamp, commander, system, merits, db=None):
+    """Log merits taken back off a system, in the bucket of the credit they undo.
+
+    The ledger unwinds the newest credits first, so the correction gets the stamp of
+    the system's newest credit, not its own: a correction just after a cycle began,
+    for an award just before, must not cancel merits earned in the new cycle.
+
+    Args:
+        merits: How many came off, > 0.
+
+    Returns:
+        True if the row was written.
+    """
+    statement = ("SELECT MAX(stamp) FROM merit_credits "
+                 "WHERE commander = ? AND system = ? AND merits > 0")
+    try:
+        with connect(db) as conn:
+            newest = conn.execute(statement, (commander, system)).fetchone()[0]
+    except (sqlite3.Error, OSError) as err:
+        logger.warning(f"correction_stamp_unreadable error={type(err).__name__}")
+        newest = None
+    return record_credit(newest or stamp, commander, system, -int(merits), db)
+
+
+def seed_credits(commander, holdings, db=None):
+    """Give merits held before the credit log existed one credit each, stamped now.
+
+    Only when the commander has no credit row at all: the first start with schema 2.
+    Without it the site report would count every one of them as earned before the
+    open cycle and archive it unsent. Decision (user, 2026-12-28): send them - the
+    user reset every system not from the current cycle before upgrading.
+
+    Args:
+        holdings: [(system, merits), ...], merits > 0.
+
+    Returns:
+        How many rows were written.
+    """
+    stamp = utc_stamp(None)
+    count = "SELECT COUNT(*) FROM merit_credits WHERE commander = ?"
+    insert = "INSERT INTO merit_credits (commander, system, stamp, merits) VALUES (?, ?, ?, ?)"
+    rows = [(commander, system, stamp, int(merits)) for system, merits in holdings]
+    try:
+        with connect(db) as conn:
+            if conn.execute(count, (commander,)).fetchone()[0] or not rows:
+                return 0
+            conn.executemany(insert, rows)
+        logger.info(f"credits_seeded commander_rows={len(holdings)}")
+        return len(holdings)
+    except (sqlite3.Error, OSError, TypeError, ValueError) as err:
+        logger.warning(f"credits_not_seeded error={type(err).__name__}")
+        return 0
+
+
+def credits_since(commander, since, db=None):
+    """{system: merits} credited at or after `since`. None when the read failed."""
+    statement = ("SELECT system, SUM(merits) FROM merit_credits "
+                 "WHERE commander = ? AND stamp >= ? GROUP BY system")
+    try:
+        with connect(db) as conn:
+            rows = conn.execute(statement, (commander, utc_stamp(since))).fetchall()
+        return {system: int(total) for system, total in rows}
+    except (sqlite3.Error, OSError) as err:
+        logger.error(f"credits_unreadable error={type(err).__name__}")
+        return None
+
+
+def prune_credits(commander, before, db=None):
+    """Drop credits older than `before`: a cycle start only moves forward."""
+    statement = "DELETE FROM merit_credits WHERE commander = ? AND stamp < ?"
+    try:
+        with connect(db) as conn:
+            conn.execute(statement, (commander, utc_stamp(before)))
+        return True
+    except (sqlite3.Error, OSError) as err:
+        logger.warning(f"credits_not_pruned error={type(err).__name__}")
+        return False
+
+
 def save_meta(key, value, db=None):
     """Store one JSON-serialisable value under `key`. True if it was stored."""
     try:
@@ -483,6 +706,10 @@ def adopt(name, db=None):
                              (name,)).rowcount
                 for table in ("systems", "inventory")
             )
+            # Credits and archive follow the systems they belong to; they are not
+            # counted in `moved`, which decides whether anything was adopted.
+            for table in ("merit_credits", "merit_archive"):
+                conn.execute(f"UPDATE {table} SET commander = ? WHERE commander = ''", (name,))
             if moved:
                 conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
                              ("commander", json.dumps(str(name))))

@@ -1,0 +1,11 @@
+# The release zip (GitHub's source archive, what the updater installs) holds only what the
+# plugin runs: load.py, emt_*, assets, LICENSE. Decided by the user, 2026-12-28.
+.github/        export-ignore
+.gitignore      export-ignore
+.gitattributes  export-ignore
+emt_tests/      export-ignore
+docs/           export-ignore
+pytest.ini      export-ignore
+structure.md    export-ignore
+README.md       export-ignore
+CHANGELOG.md    export-ignore

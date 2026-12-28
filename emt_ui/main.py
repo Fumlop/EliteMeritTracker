@@ -9,8 +9,12 @@ from config import config
 from emt_core.logging import logger
 from emt_core.config import configPlugin
 from emt_ui.details import show_power_info
-from emt_ui.palette import get_theme_colors
+from emt_ui.palette import get_theme_colors, luminance, theme_ready
 from emt_core.state import state
+
+
+# ms between looks for EDMC's theme while the panel waits for it
+THEME_RETRY_MS = 100
 
 
 class TrackerFrame:
@@ -32,7 +36,7 @@ class TrackerFrame:
         return min(scale_x, scale_y)
 
     def _get_dim_color(self, hex_color):
-        """Get a dimmer version of the color (50% towards background)"""
+        """Get a dimmer version of the color (50% towards background, 40% on a light theme)"""
         try:
             colors = get_theme_colors()
             bg = colors['bg'].lstrip('#')
@@ -40,10 +44,11 @@ class TrackerFrame:
             # Parse colors
             bg_r, bg_g, bg_b = int(bg[0:2], 16), int(bg[2:4], 16), int(bg[4:6], 16)
             fg_r, fg_g, fg_b = int(fg[0:2], 16), int(fg[2:4], 16), int(fg[4:6], 16)
-            # Blend 50% towards background
-            r = int(fg_r * 0.5 + bg_r * 0.5)
-            g = int(fg_g * 0.5 + bg_g * 0.5)
-            b = int(fg_b * 0.5 + bg_b * 0.5)
+            # 50 % keeps the dark-theme look; on EDMC's light default it is 3.87:1, 40 % is 5.5:1.
+            weight = 0.5 if luminance(colors['bg']) < 0.5 else 0.4
+            r = int(fg_r * (1 - weight) + bg_r * weight)
+            g = int(fg_g * (1 - weight) + bg_g * weight)
+            b = int(fg_b * (1 - weight) + bg_b * weight)
             return f'#{r:02x}{g:02x}{b:02x}'
         except Exception:
             return '#888888'
@@ -111,7 +116,7 @@ class TrackerFrame:
             if merits > 0:
                 self.widgets['currentSystemLabel']['text'] = f"'{currentSystemFlying.StarSystem}'"
                 self.widgets['meritsGainedLabel']['text'] = f"+{merits:,} merits"
-                self.widgets['meritsGainedLabel']['fg'] = '#00ff00'  # Green for positive
+                self.widgets['meritsGainedLabel']['fg'] = colors['positive']
             else:
                 self.widgets['currentSystemLabel']['text'] = f"'{currentSystemFlying.StarSystem}'"
                 self.widgets['meritsGainedLabel']['text'] = "0 merits"
@@ -134,10 +139,10 @@ class TrackerFrame:
                 else:
                     decay_str = f" ({decay:,} decay)" if decay > 0 else ""
                     if real_um > reinf:
-                        net_color = '#ff4444'
+                        net_color = colors['negative']
                         arrow = chr(0x25BC)
                     elif reinf > real_um:
-                        net_color = '#00ff00'
+                        net_color = colors['positive']
                         arrow = chr(0x25B2)
                     else:
                         net_color = colors['fg']
@@ -146,7 +151,7 @@ class TrackerFrame:
                     self.widgets['netLabel']['fg'] = net_color
             else:
                 self.widgets['netLabel']['text'] = "Conflict in progress"
-                self.widgets['netLabel']['fg'] = '#ffaa00'  # Orange for conflict
+                self.widgets['netLabel']['fg'] = colors['conflict']
 
             # Show economy and security if available
             primary = getattr(currentSystemFlying, 'PrimaryEconomy', None)
@@ -216,7 +221,7 @@ class TrackerFrame:
         stateButton = tk.NORMAL if len(systems) > 0 else tk.DISABLED
         colors = get_theme_colors()
 
-        # Dim color for labels (50% opacity effect)
+        # Dim color for labels
         dim_color = self._get_dim_color(colors['fg'])
 
         # Create main frame
@@ -383,7 +388,7 @@ class TrackerFrame:
         if self.newest == 1:
             self.widgets['updateButton'] = tk.Button(
                 self.frames['frame_row8'], text="Update Available", command=auto_update,
-                fg="red", font=("Arial", 10, "bold"), state=tk.NORMAL,
+                fg=colors['negative'], font=("Arial", 10, "bold"), state=tk.NORMAL,
                 compound="right", name="eliteMeritTrackerComponentupdateButton"
             )
             self.widgets['updateButton'].pack(side="left", padx=0, pady=2)
@@ -395,6 +400,34 @@ class TrackerFrame:
             state=stateButton, compound="center", name="eliteMeritTrackerComponentshowButton"
         )
         self.widgets['showButton'].pack(side="left", expand=True, fill="both", padx=0, pady=2)
+        self.frame.after(THEME_RETRY_MS, self.apply_theme)
+
+    def apply_theme(self):
+        """Recolour the labels whose fg is set at build time, once EDMC's theme is in.
+
+        EDMC leaves a label alone once it has its own fg, so these keep the
+        colours of build time - read before EDMC applied its theme - until this runs.
+        Called again from prefs_changed for a theme switch.
+        """
+        if self.frame is None or not self.frame.winfo_exists():
+            return
+        if not theme_ready():
+            self.frame.after(THEME_RETRY_MS, self.apply_theme)
+            return
+
+        colors = get_theme_colors()
+        dim_color = self._get_dim_color(colors['fg'])
+        for key in ('pledgedLabel', 'rankLabel', 'sessionLabel', 'totalLabel',
+                    'allegianceGovPopLabel'):
+            self.widgets[key]['fg'] = dim_color
+        for key in ('powerValue', 'rankValue', 'sessionValue', 'totalValue',
+                    'economySecurityLabel'):
+            self.widgets[key]['fg'] = colors['fg']
+        if 'updateButton' in self.widgets:
+            self.widgets['updateButton']['fg'] = colors['negative']
+
+        if state.current_system:
+            self.update_display(state.current_system)
     
     def updateButtonText(self):
         if 'updateButton' in self.widgets:
