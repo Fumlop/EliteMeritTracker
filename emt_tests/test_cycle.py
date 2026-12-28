@@ -70,3 +70,13 @@ def test_every_tick_of_2026_is_a_thursday_at_eight_in_london():
         london = start + timedelta(hours=1 if summer else 0)
         assert (london.weekday(), london.hour, london.minute) == (3, 8, 0), start
         moment += timedelta(days=7)
+
+
+@pytest.mark.parametrize("starts_at, week", [
+    ("2026-12-24T08:30:00+00:00", ("2026-12-24T08:00:00Z", "2026-12-31T08:00:00Z")),
+    ("2026-12-24T07:00:00+00:00", ("2026-12-24T08:00:00Z", "2026-12-31T08:00:00Z")),  # 1 h early
+    ("2026-12-24T06:59:59+00:00", ("2026-12-17T08:00:00Z", "2026-12-24T08:00:00Z")),  # past it
+])
+def test_the_site_week_allows_an_hour_early_switch(starts_at, week):
+    from emt_core import site
+    assert site.week_of(starts_at) == week
