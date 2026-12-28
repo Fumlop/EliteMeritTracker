@@ -79,37 +79,52 @@ def report(url, key, entries, batch, commander, stored_cycle=None):
                       batch=batch)
 
     for _ in range(CYCLE_TRIES):
-        cycle = _call("GET", f"{base}{API}/cycle", key)
-        if cycle.kind != "ok":
-            return _failed(cycle, Result(stored_cycle, ""), batch)
-
-        current, starts = cycle.body.get("cycle_id"), cycle.body.get("starts_at")
-        if not _is_cycle(current, starts):
-            return Result(stored_cycle, "The site URL did not answer like the report site; "
-                                        "counts kept - check the URL.", batch=batch)
-        if stored_cycle is not None and current != stored_cycle:
-            # The pending batch went to the old cycle; its merits are older now.
-            batch = str(uuid.uuid4())
-        since = database.credits_since(commander, starts)
-        if since is None:
-            return Result(stored_cycle, "Could not read the merit log; counts kept - see the log.",
-                          batch=batch)
-
-        send, older = split(entries, since)
-        archive_id = stored_cycle if stored_cycle not in (None, current) else None
-        done = Result(current, "", starts_at=starts, older=older, archive_cycle=archive_id)
-        if not send:
-            return _nothing_new(done, batch)
-
-        posted = _post(base, key, current, batch, send[:MAX_ENTRIES])
-        if posted.status == 409 and posted.body.get("cycle_id") is not None:
-            continue
-        if posted.kind != "ok":
-            return _failed(posted, done, batch)
-        return _saved(posted.body, done, len(send) - MAX_ENTRIES)
+        done, batch = _report_to_cycle(base, key, entries, batch, commander, stored_cycle)
+        if done is not None:
+            return done
 
     return Result(stored_cycle, "The cycle changed during the report; press Report again.",
                   batch=batch)
+
+
+def _report_to_cycle(base, key, entries, batch, commander, stored_cycle):
+    """One try of report(): GET /cycle, split, POST.
+
+    Returns:
+        (Result, batch), or (None, batch) when a 409 names another cycle: try again.
+    """
+    cycle = _call("GET", f"{base}{API}/cycle", key)
+    if cycle.kind != "ok":
+        return _failed(cycle, Result(stored_cycle, ""), batch), batch
+
+    current, starts = cycle.body.get("cycle_id"), cycle.body.get("starts_at")
+    if not _is_cycle(current, starts):
+        return Result(stored_cycle, "The site URL did not answer like the report site; "
+                                    "counts kept - check the URL.", batch=batch), batch
+
+    if stored_cycle is not None and current != stored_cycle:
+        # The pending batch went to the old cycle; its merits are older now.
+        batch = str(uuid.uuid4())
+
+    since = database.credits_since(commander, starts)
+    if since is None:
+        return Result(stored_cycle, "Could not read the merit log; counts kept - see the log.",
+                      batch=batch), batch
+
+    send, older = split(entries, since)
+    archive_id = stored_cycle if stored_cycle not in (None, current) else None
+    done = Result(current, "", starts_at=starts, older=older, archive_cycle=archive_id)
+    if not send:
+        return _nothing_new(done, batch), batch
+
+    posted = _post(base, key, current, batch, send[:MAX_ENTRIES])
+    if posted.status == 409 and posted.body.get("cycle_id") is not None:
+        return None, batch
+
+    if posted.kind != "ok":
+        return _failed(posted, done, batch), batch
+
+    return _saved(posted.body, done, len(send) - MAX_ENTRIES), batch
 
 
 def _safe_url(base):
@@ -117,6 +132,7 @@ def _safe_url(base):
     parts = urlparse(base)
     if parts.scheme == "https" and parts.hostname:
         return True
+
     return parts.scheme == "http" and parts.hostname in ("127.0.0.1", "localhost")
 
 
@@ -124,8 +140,10 @@ def _is_cycle(cycle_id, starts_at):
     """Whether GET /cycle answered with the API's fields, not a web page or a portal."""
     if not isinstance(cycle_id, int) or isinstance(cycle_id, bool):
         return False
+
     if not isinstance(starts_at, str):
         return False
+
     return database.utc_stamp(starts_at, strict=True) is not None
 
 
@@ -149,6 +167,7 @@ def split(entries, since):
             send.append((name, address, fresh))
         if merits - fresh:
             older.append((name, address, merits - fresh))
+
     return send, older
 
 
@@ -163,6 +182,7 @@ def _post(base, key, cycle_id, batch, send):
     posted = _call("POST", f"{base}{API}/merits", key, body)
     if posted.status == 422:
         logger.warning(f"site_rejected status=422 body={body}")
+
     return posted
 
 
@@ -171,6 +191,7 @@ def _nothing_new(done, batch):
     done.batch = batch
     done.message = (f"Nothing earned since cycle {done.cycle_id} began; "
                     f"{archived:,} older merits archived")
+
     return done
 
 
@@ -179,6 +200,7 @@ def _saved(body, done, remaining):
     done.saved = [(row["system"], int(row["merits"])) for row in _lines(body, "saved")]
     done.skipped = [row["system"] for row in _lines(body, "skipped")]
     done.remaining = max(0, remaining)
+
     parts = [f"Reported {len(done.saved)} systems, {sum(m for _, m in done.saved):,} merits"]
     parts += [f"{name}: not known on the site, kept" for name in done.skipped]
     if done.older:
@@ -187,9 +209,11 @@ def _saved(body, done, remaining):
     if done.remaining:
         parts.append(f"{done.remaining} more systems: press Report again")
     done.message = " - ".join(parts)
+
     logger.info(f"site_reported saved={len(done.saved)} skipped={len(done.skipped)} "
                 f"archived={len(done.older)} repeat={bool(body.get('repeat'))} "
                 f"remaining={done.remaining}")
+
     return done
 
 
@@ -200,6 +224,7 @@ def _lines(body, key):
             and isinstance(row.get("system"), str) and isinstance(row.get("merits"), int)]
     if len(good) != len(lines):
         logger.warning(f"site_malformed_lines key={key} dropped={len(lines) - len(good)}")
+
     return good
 
 
@@ -212,14 +237,17 @@ def _failed(answer, done, batch):
     if answer.kind == "network":
         done.message = "The site did not answer; counts kept - press Report again."
         return done
+
     if answer.status >= 500:
         done.message = (f"The site failed (HTTP {answer.status}); counts kept - "
                         f"press Report again later.")
         return done
+
     defaults = {401: "The API key was refused; create a new key on the site.",
                 409: "The site has no open cycle; counts kept - try again later."}
     done.message = (_error_text(answer) or defaults.get(answer.status)
                     or f"The site answered HTTP {answer.status}.")
+
     return done
 
 
@@ -227,11 +255,14 @@ def _error_text(answer):
     """The site's sentence: {"error": ...}, or FastAPI's {"detail": [{"msg": ...}]} on 422."""
     if isinstance(answer.body.get("error"), str):
         return answer.body["error"]
+
     detail = answer.body.get("detail")
     if isinstance(detail, list):
         return "; ".join(str(item.get("msg", "")) for item in detail if isinstance(item, dict))
+
     if isinstance(detail, str):
         return detail
+
     return ""
 
 
@@ -252,5 +283,7 @@ def _call(method, url, key, body=None):
     parsed = parsed if isinstance(parsed, dict) else {}
     if response.status_code == 200:
         return Answer("ok", 200, parsed)
+
     logger.warning(f"site_error method={method} status={response.status_code}")
+
     return Answer("http", response.status_code, parsed)
