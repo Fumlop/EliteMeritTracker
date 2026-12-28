@@ -22,7 +22,7 @@ for _name in ("ttk", "filedialog", "messagebox", "font", "simpledialog"):
     sys.modules.setdefault("tkinter." + _name, getattr(_tk, _name))
 
 import load                                            # noqa: E402
-from emt_core import state                             # noqa: E402
+from emt_core import state, tracking  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -39,28 +39,28 @@ def clean_tracker():
 
 
 def test_a_name_is_enough_to_switch():
-    load.follow_edmc_system("Andel")
+    tracking.follow_edmc_system("Andel", load.trackerFrame)
     assert state.current_system is not None
     assert state.current_system.StarSystem == "Andel"
 
 
 def test_the_system_is_marked_active():
-    load.follow_edmc_system("Andel")
+    tracking.follow_edmc_system("Andel", load.trackerFrame)
     assert load.systems["Andel"].Active
 
 
 def test_switching_deactivates_the_old_one():
-    load.follow_edmc_system("Andel")
-    load.follow_edmc_system("Loha")
+    tracking.follow_edmc_system("Andel", load.trackerFrame)
+    tracking.follow_edmc_system("Loha", load.trackerFrame)
     assert not load.systems["Andel"].Active
     assert load.systems["Loha"].Active
     assert state.current_system.StarSystem == "Loha"
 
 
 def test_the_same_name_again_changes_nothing():
-    load.follow_edmc_system("Andel")
+    tracking.follow_edmc_system("Andel", load.trackerFrame)
     first = state.current_system
-    load.follow_edmc_system("Andel")
+    tracking.follow_edmc_system("Andel", load.trackerFrame)
     assert state.current_system is first
 
 
@@ -68,7 +68,7 @@ def test_the_same_name_again_changes_nothing():
 def test_nothing_useful_is_ignored(name):
     """"Nomansland" is what this plugin already uses for "no idea", so it must
     not become a system anyone can be in."""
-    load.follow_edmc_system(name)
+    tracking.follow_edmc_system(name, load.trackerFrame)
     assert state.current_system is None
     assert not load.systems
 
@@ -76,11 +76,11 @@ def test_nothing_useful_is_ignored(name):
 def test_a_known_system_keeps_its_data():
     """A name carries no PowerPlay data, so switching to a system that already
     has some must not replace it with a blank one."""
-    load.follow_edmc_system("Andel")
+    tracking.follow_edmc_system("Andel", load.trackerFrame)
     known = load.systems["Andel"]
     known.Merits = 500
-    load.follow_edmc_system("Loha")
-    load.follow_edmc_system("Andel")
+    tracking.follow_edmc_system("Loha", load.trackerFrame)
+    tracking.follow_edmc_system("Andel", load.trackerFrame)
     assert load.systems["Andel"] is known
     assert load.systems["Andel"].Merits == 500
 
@@ -89,13 +89,13 @@ def test_it_survives_having_no_panel_yet():
     """journal_entry fires during the startup replay, which is before
     plugin_app has built anything to update."""
     load.trackerFrame = None
-    load.follow_edmc_system("Andel")
+    tracking.follow_edmc_system("Andel", load.trackerFrame)
     assert state.current_system.StarSystem == "Andel"
 
 
 def test_the_panel_is_told_when_there_is_one():
     load.trackerFrame = MagicMock()
-    load.follow_edmc_system("Andel")
+    tracking.follow_edmc_system("Andel", load.trackerFrame)
     load.trackerFrame.update_display.assert_called_once()
 
 

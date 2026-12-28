@@ -22,6 +22,7 @@ for _name in ("ttk", "filedialog", "messagebox", "font", "simpledialog"):
     sys.modules.setdefault("tkinter." + _name, getattr(_tk, _name))
 
 import load
+from emt_core import autosave
 from emt_core.duplicate import merit_ledger
 from emt_core.state import state
 from emt_models.power import pledgedPower
@@ -29,7 +30,7 @@ from emt_models.system import systems
 from emt_tests.journal_builder import JournalBuilder
 
 load.trackerFrame = MagicMock()
-load.dumpSystems = lambda *a, **k: None
+autosave.dumpSystems = lambda *a, **k: None
 
 
 @pytest.fixture
