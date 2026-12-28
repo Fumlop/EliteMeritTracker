@@ -13,10 +13,12 @@ class Bag:
         # Structure: {item_name: {system_name: count}}
         self.items = {}
 
-    def add_item(self, name: str, count: int, system: str = None, controlling_power: str = None):
+    def add_item(self, name: str, count: int, system: str = None,
+                 controlling_power: str = None):
         """Add item to bag, tracking per system"""
         if count <= 0:
             return
+
         name_lower = name.lower()
         system_key = system or "unknown"
 
@@ -24,6 +26,7 @@ class Bag:
             self.items[name_lower] = {}
         if system_key not in self.items[name_lower]:
             self.items[name_lower][system_key] = 0
+
         self.items[name_lower][system_key] += count
 
     def remove_item(self, name: str, count: int) -> dict:
@@ -44,6 +47,7 @@ class Bag:
         for system in sorted(systems_data.keys()):
             if remaining <= 0:
                 break
+
             available = systems_data[system]
             if available <= 0:
                 continue
@@ -68,11 +72,13 @@ class Bag:
         name_lower = name.lower()
         if name_lower not in self.items:
             return 0
+
         return sum(self.items[name_lower].values())
 
     def get_count_by_system(self, name: str) -> dict:
         """Get count of specific item per system"""
         name_lower = name.lower()
+
         return dict(self.items.get(name_lower, {}))
 
     def get_total(self) -> int:
@@ -80,6 +86,7 @@ class Bag:
         total = 0
         for systems in self.items.values():
             total += sum(systems.values())
+
         return total
 
     def get_systems_summary(self) -> dict:
@@ -88,6 +95,7 @@ class Bag:
         for item_systems in self.items.values():
             for system, count in item_systems.items():
                 summary[system] = summary.get(system, 0) + count
+
         return summary
 
     def clear(self):
@@ -103,23 +111,27 @@ class Bag:
         self.items.clear()
 
         # Handle both old and new formats
-        if isinstance(data, dict):
-            if "items" in data:
-                # New format (ignore cp_values if present)
-                for name, systems_data in data.get("items", {}).items():
-                    if isinstance(systems_data, dict):
-                        self.items[name] = dict(systems_data)
-            else:
-                # Old format: {item: {system: count}}
-                for name, systems_data in data.items():
-                    if isinstance(systems_data, dict):
-                        self.items[name] = dict(systems_data)
-                    else:
-                        # Legacy format: {item: BackpackItem.to_dict()}
-                        legacy_system = systems_data.get("system", "unknown")
-                        legacy_count = systems_data.get("count", 0)
-                        if legacy_count > 0:
-                            self.items[name] = {legacy_system: legacy_count}
+        if not isinstance(data, dict):
+            return
+
+        if "items" in data:
+            # New format (ignore cp_values if present)
+            for name, systems_data in data.get("items", {}).items():
+                if isinstance(systems_data, dict):
+                    self.items[name] = dict(systems_data)
+            return
+
+        # Old format: {item: {system: count}}
+        for name, systems_data in data.items():
+            if isinstance(systems_data, dict):
+                self.items[name] = dict(systems_data)
+                continue
+
+            # Legacy format: {item: BackpackItem.to_dict()}
+            legacy_system = systems_data.get("system", "unknown")
+            legacy_count = systems_data.get("count", 0)
+            if legacy_count > 0:
+                self.items[name] = {legacy_system: legacy_count}
 
 
 class Backpack:
@@ -129,22 +141,24 @@ class Backpack:
         self.reinfbag = Bag("reinforcement")  # Reinforcement data
         self.acqbag = Bag("acquisition")      # Acquisition data
 
-    def add_item(self, name: str, count: int, system: str = None, controlling_power: str = None, pledged_power: str = None):
+    def add_item(self, name: str, count: int, system: str = None,
+                 controlling_power: str = None, pledged_power: str = None):
         """Add PowerPlay data to appropriate bag based on controlling vs pledged power"""
         name_lower = name.lower()
         added_to = []
 
         # Determine territory type (check neutral first to avoid false enemy detection)
-        is_neutral = not controlling_power or controlling_power == "no power" or controlling_power == ""
+        is_neutral = (not controlling_power or controlling_power == "no power"
+                      or controlling_power == "")
         is_own_power = not is_neutral and pledged_power and controlling_power == pledged_power
         is_enemy_power = not is_neutral and pledged_power and controlling_power != pledged_power
 
-        # UM: Valid if collected in enemy territory (controlling_power != pledged_power and has a power)
+        # UM: Valid if collected in enemy territory (another power controls it)
         if is_valid_um_data(name_lower) and is_enemy_power:
             self.umbag.add_item(name_lower, count, system, controlling_power)
             added_to.append("UM")
 
-        # Reinf: Valid only if collected in own power territory (controlling_power == pledged_power)
+        # Reinf: Valid only if collected in own power territory
         if is_valid_reinf_data(name_lower) and is_own_power:
             self.reinfbag.add_item(name_lower, count, system, controlling_power)
             added_to.append("Reinf")
@@ -154,9 +168,12 @@ class Backpack:
             self.acqbag.add_item(name_lower, count, system, controlling_power)
             added_to.append("Acq")
 
-        if added_to:
-            display_name = get_um_display_name(name_lower) if is_valid_um_data(name_lower) else get_acq_display_name(name_lower)
-            logger.info(f"Backpack [{'/'.join(added_to)}]: +{count} {display_name} from {system} ({controlling_power})")
+        if not added_to:
+            return
+
+        display_name = _display_name(name_lower)
+        logger.info(f"Backpack [{'/'.join(added_to)}]: +{count} {display_name} "
+                    f"from {system} ({controlling_power})")
 
     def remove_item(self, name: str, count: int) -> dict:
         """Remove PowerPlay data from appropriate bag(s).
@@ -167,41 +184,28 @@ class Backpack:
         all_systems_removed = {}  # Aggregated {system: count} across all bags
 
         # Try to remove from each bag, tracking actual removed amounts per system
-        if is_valid_um_data(name_lower):
-            systems_removed = self.umbag.remove_item(name_lower, count)
-            if systems_removed:
-                bag_total = sum(systems_removed.values())
-                total_removed += bag_total
-                removed_from.append(f"UM:{bag_total}")
-                for system, cnt in systems_removed.items():
-                    all_systems_removed[system] = all_systems_removed.get(system, 0) + cnt
+        bags = ((is_valid_um_data, self.umbag, "UM"),
+                (is_valid_reinf_data, self.reinfbag, "Reinf"),
+                (is_valid_acq_data, self.acqbag, "Acq"))
+        for is_valid, bag, label in bags:
+            if not is_valid(name_lower):
+                continue
 
-        if is_valid_reinf_data(name_lower):
-            systems_removed = self.reinfbag.remove_item(name_lower, count)
-            if systems_removed:
-                bag_total = sum(systems_removed.values())
+            bag_total = _take_from_bag(bag, name_lower, count, all_systems_removed)
+            if bag_total:
                 total_removed += bag_total
-                removed_from.append(f"Reinf:{bag_total}")
-                for system, cnt in systems_removed.items():
-                    all_systems_removed[system] = all_systems_removed.get(system, 0) + cnt
-
-        if is_valid_acq_data(name_lower):
-            systems_removed = self.acqbag.remove_item(name_lower, count)
-            if systems_removed:
-                bag_total = sum(systems_removed.values())
-                total_removed += bag_total
-                removed_from.append(f"Acq:{bag_total}")
-                for system, cnt in systems_removed.items():
-                    all_systems_removed[system] = all_systems_removed.get(system, 0) + cnt
+                removed_from.append(f"{label}:{bag_total}")
 
         if total_removed > 0:
-            display_name = get_um_display_name(name_lower) if is_valid_um_data(name_lower) else get_acq_display_name(name_lower)
+            display_name = _display_name(name_lower)
             systems_str = ", ".join(f"{s}:{c}" for s, c in all_systems_removed.items())
-            logger.info(f"Backpack [{'/'.join(removed_from)}]: -{total_removed} {display_name} from [{systems_str}]")
+            logger.info(f"Backpack [{'/'.join(removed_from)}]: -{total_removed} {display_name} "
+                        f"from [{systems_str}]")
 
         # Warn if requested count exceeds what we had tracked
         if total_removed < count:
-            logger.warning(f"Backpack: Requested removal of {count} {name_lower} but only had {total_removed} tracked")
+            logger.warning(f"Backpack: Requested removal of {count} {name_lower} "
+                           f"but only had {total_removed} tracked")
 
         return all_systems_removed
 
@@ -214,7 +218,9 @@ class Backpack:
         for item in data_items:
             name = item.get('Name', '').lower()
             count = item.get('Count', 0)
-            if is_valid_um_data(name) or is_valid_reinf_data(name) or is_valid_acq_data(name):
+            is_pp_data = (is_valid_um_data(name) or is_valid_reinf_data(name)
+                          or is_valid_acq_data(name))
+            if is_pp_data:
                 game_counts[name] = game_counts.get(name, 0) + count
 
         # Compare tracked totals vs game state
@@ -225,10 +231,12 @@ class Backpack:
                 self.acqbag.get_count(name)
             )
             if tracked_total != game_count:
-                logger.warning(f"Backpack sync mismatch: {name} tracked={tracked_total} game={game_count}")
+                logger.warning(f"Backpack sync mismatch: {name} "
+                               f"tracked={tracked_total} game={game_count}")
 
         if game_counts:
-            logger.info(f"ShipLocker sync: {len(game_counts)} PP data types, totals: {dict(game_counts)}")
+            logger.info(f"ShipLocker sync: {len(game_counts)} PP data types, "
+                        f"totals: {dict(game_counts)}")
 
     def to_dict(self) -> dict:
         return {
@@ -244,6 +252,26 @@ class Backpack:
             self.reinfbag.from_dict(data["reinfbag"])
         if "acqbag" in data:
             self.acqbag.from_dict(data["acqbag"])
+
+
+def _display_name(name_lower: str) -> str:
+    """Display name for a PowerPlay data type: the UM name, else the Acquisition name."""
+    if is_valid_um_data(name_lower):
+        return get_um_display_name(name_lower)
+
+    return get_acq_display_name(name_lower)
+
+
+def _take_from_bag(bag: Bag, name_lower: str, count: int, all_systems_removed: dict) -> int:
+    """Remove `count` from one bag, add its per-system amounts to all_systems_removed.
+
+    Returns the amount the bag gave up.
+    """
+    systems_removed = bag.remove_item(name_lower, count)
+    for system, cnt in systems_removed.items():
+        all_systems_removed[system] = all_systems_removed.get(system, 0) + cnt
+
+    return sum(systems_removed.values())
 
 
 # Singleton backpack instance
@@ -280,9 +308,11 @@ def load_backpack():
         if rows is None:
             logger.error(f"{kind} could not be read; keeping what is in memory")
             continue
+
         bag.items.clear()
         for item, system, count in rows:
             bag.items.setdefault(item, {})[system] = count
+
     database.mark_loaded(name)
     logger.info(f"Loaded backpack - UM: {len(playerBackpack.umbag.items)}, "
                 f"Reinf: {len(playerBackpack.reinfbag.items)}, "

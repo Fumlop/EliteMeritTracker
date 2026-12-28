@@ -11,7 +11,8 @@ class PluginState:
         # System state
         self.current_system = None  # Currently flying StarSystem object
         self.commander = ""
-        self.need_location_validation = False  # True after restart, cleared after first Location/FSDJump
+        # True after restart, cleared after first Location/FSDJump
+        self.need_location_validation = False
         self.event_stamp = None  # journal timestamp of the line being handled
 
         # UI state
@@ -40,9 +41,11 @@ class PluginState:
 
     def init_sar_tracking(self):
         """Initialize SAR tracking for a new batch"""
-        if self.last_sar_counts is None:
-            self.last_sar_counts = {}
-            self.last_sar_systems = []
+        if self.last_sar_counts is not None:
+            return
+
+        self.last_sar_counts = {}
+        self.last_sar_systems = []
 
     def add_sar_count(self, system_name: str, count: int):
         """Add count to SAR tracking for a system"""
@@ -50,13 +53,16 @@ class PluginState:
         if system_name not in self.last_sar_counts:
             self.last_sar_counts[system_name] = 0
             self.last_sar_systems.append(system_name)
+
         self.last_sar_counts[system_name] += count
 
     def add_delivery_count(self, system_name: str, count: int):
         """Add count to delivery tracking for a system"""
         if self.last_delivery_counts is None:
             self.last_delivery_counts = {}
-        self.last_delivery_counts[system_name] = self.last_delivery_counts.get(system_name, 0) + count
+
+        previous = self.last_delivery_counts.get(system_name, 0)
+        self.last_delivery_counts[system_name] = previous + count
 
 
 # Singleton instance

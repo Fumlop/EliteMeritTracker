@@ -5,6 +5,11 @@ from emt_core.logging import logger
 STRONGHOLD_CP_THRESHOLD = 120000
 FORTIFIED_CP_THRESHOLD = 120000
 EXPLOITED_CP_THRESHOLD = 60000
+_CP_THRESHOLDS = {
+    'Stronghold': STRONGHOLD_CP_THRESHOLD,
+    'Fortified': FORTIFIED_CP_THRESHOLD,
+    'Exploited': EXPLOITED_CP_THRESHOLD,
+}
 
 # Linear decay formula coefficients: (coef_a, coef_b, max_cp)
 # decay_cp = max_cp * (coef_a * (progress/100) - coef_b), where progress > 25%
@@ -20,24 +25,30 @@ def _calc_decay_amount(progress_pct: float, system_type: str) -> int:
     """Return decay CP amount. Decay only applies above 25% progress."""
     if progress_pct <= 25.0:
         return 0
+
     coeffs = _DECAY_COEFFICIENTS.get(system_type)
     if not coeffs:
         return 0
+
     coef_a, coef_b, max_cp = coeffs
     p = progress_pct / 100.0
+
     return max(0, int(max_cp * (coef_a * p - coef_b)))
 
 
-def _calc_real_undermining(raw_um: int, raw_reinf: int, progress_pct: float, system_type: str) -> int:
+def _calc_real_undermining(raw_um: int, raw_reinf: int, progress_pct: float,
+                           system_type: str) -> int:
     """Return real (decay-subtracted) undermining CP. Formula from EDIntel."""
     coeffs = _DECAY_COEFFICIENTS.get(system_type)
     if not coeffs or raw_um == 0:
         return raw_um
+
     max_cp = coeffs[2]
     current_cp = max_cp * (progress_pct / 100.0)
     last_cycle_cp = current_cp + raw_um - raw_reinf
     last_cycle_pct = (last_cycle_cp / max_cp) * 100.0
     decay_amount = _calc_decay_amount(last_cycle_pct, system_type)
+
     return max(0, int(raw_um - decay_amount))
 
 class StarSystem:
@@ -45,7 +56,7 @@ class StarSystem:
         if eventEntry is None:
             self._init_defaults()
             return
-            
+
         self.StarSystem = str(eventEntry.get("StarSystem", "unknown system"))
         self.idSystem = f"{self.StarSystem}_{commander}"
         self.Merits = int(eventEntry.get("Merits", 0))
@@ -77,6 +88,7 @@ class StarSystem:
             'Population': None,
             'SystemAddress': None
         }
+
         for key, value in defaults.items():
             setattr(self, key, value)
 
@@ -94,11 +106,14 @@ class StarSystem:
         self.PowerplayConflictProgress = self._process_conflict_data(conflict_data)
 
         # For Unoccupied systems with conflict progress, set ControllingPower from leading power
-        if self.PowerplayState == "Unoccupied" and self.PowerplayConflictProgress and len(self.PowerplayConflictProgress) > 0:
+        leads_conflict = (self.PowerplayState == "Unoccupied" and self.PowerplayConflictProgress
+                          and len(self.PowerplayConflictProgress) > 0)
+        if leads_conflict:
             self.ControllingPower = self.PowerplayConflictProgress[0].power
 
         self.Opposition = [p for p in self.Powers if p != self.ControllingPower]
-        self.PowerplayStateControlProgress = float(eventEntry.get("PowerplayStateControlProgress", 0.0))
+        self.PowerplayStateControlProgress = float(
+            eventEntry.get("PowerplayStateControlProgress", 0.0))
         self.PowerplayStateReinforcement = int(eventEntry.get("PowerplayStateReinforcement", 0))
         self.PowerplayStateUndermining = int(eventEntry.get("PowerplayStateUndermining", 0))
         self.RealUndermining = _calc_real_undermining(
@@ -124,16 +139,19 @@ class StarSystem:
         self.Population = eventEntry.get("Population")
 
     def _parse_security_level(self, security_string):
-        """Parse security level from game formats like '$SYSTEM_SECURITY_low;' or '$galaxy_map_info_state_anarchy;'"""
+        """Parse security level from '$SYSTEM_SECURITY_low;' or '$galaxy_map_info_state_anarchy;'"""
         if not security_string:
             return None
+
         for prefix in ("$SYSTEM_SECURITY_", "$galaxy_map_info_state_"):
             if prefix in security_string:
                 security = security_string.replace(prefix, "").replace(";", "").strip()
                 return security.capitalize() if security else None
+
         # Already a plain string (e.g. loaded from saved data)
         if not security_string.startswith("$"):
             return security_string
+
         return None
 
     def _process_conflict_data(self, conflict_data):
@@ -157,6 +175,7 @@ class StarSystem:
         if self.PowerplayConflictProgress:
             # Convert decimal to percentage
             return [self.PowerplayConflictProgress[0].progress * 100, 0]
+
         return [0, 0]
 
     def updateSystem(self, eventEntry: dict = {}):
@@ -174,25 +193,18 @@ class StarSystem:
 
     def getSystemProgressNumber(self):
         """Get system progress as percentage"""
-        if self.PowerplayState == 'Stronghold':
+        threshold = _CP_THRESHOLDS.get(self.PowerplayState)
+        if threshold:
             # If value is already a decimal percentage (0 < x <= 1), convert to percentage
             if -10 < self.PowerplayStateControlProgress <= 10:
                 return self.PowerplayStateControlProgress * 100
-            return (self.PowerplayStateControlProgress / STRONGHOLD_CP_THRESHOLD) * 100
-        elif self.PowerplayState == 'Fortified':
-            # If value is already a decimal percentage (0 < x <= 1), convert to percentage
-            if -10 < self.PowerplayStateControlProgress <= 10:
-                return self.PowerplayStateControlProgress * 100
-            return (self.PowerplayStateControlProgress / FORTIFIED_CP_THRESHOLD) * 100
-        elif self.PowerplayState == 'Exploited':
-            # If value is already a decimal percentage (0 < x <= 1), convert to percentage
-            if -10 < self.PowerplayStateControlProgress <= 10:
-                return self.PowerplayStateControlProgress * 100
-            return (self.PowerplayStateControlProgress / EXPLOITED_CP_THRESHOLD) * 100
+
+            return (self.PowerplayStateControlProgress / threshold) * 100
 
         if self.PowerplayConflictProgress:
             # Conflict progress is provided as decimal (0.0-1.0), convert to percentage
             return self.PowerplayConflictProgress[0].progress * 100
+
         return 0
 
     def to_dict(self):
@@ -227,6 +239,7 @@ class StarSystem:
             result["Population"] = self.Population
         if getattr(self, 'SystemAddress', None):
             result["SystemAddress"] = self.SystemAddress
+
         return result
 
     def from_dict(self, data: dict = {}):
@@ -252,7 +265,9 @@ class StarSystem:
         decay = self.PowerplayStateUndermining - real_um
         if reinf == 0 and real_um == 0:
             return ""
+
         decay_str = f" ({decay:,} decay)" if decay > 0 else ""
+
         return f"UM: {real_um:,}{decay_str} | Reinf: {reinf:,}"
 
     def getSystemStateText(self):
@@ -271,11 +286,12 @@ class StarSystem:
             progress = self.PowerplayConflictProgress[0].progress * 100
             if progress > 100.00:
                 return 'Controlled'
-            elif progress >= 30.00:
+
+            if progress >= 30.00:
                 return 'Contested'
-            else:
-                # Below contested threshold, still unoccupied
-                return 'Unoccupied'
+
+            # Below contested threshold, still unoccupied
+            return 'Unoccupied'
 
         return self.PowerplayState
 
@@ -299,22 +315,30 @@ class StarSystem:
     def getSystemStatePowerPlay(self, pledged):
         """Get powerplay state powers"""
         if self.PowerplayState in ['Stronghold', 'Fortified', 'Exploited']:
-            opposition = next((p for p in self.Powers if p != pledged), "") if len(self.Powers) > 1 else ""
+            opposition = ""
+            if len(self.Powers) > 1:
+                opposition = next((p for p in self.Powers if p != pledged), "")
             return [self.ControllingPower, opposition]
-            
+
         if self.PowerplayState == 'Unoccupied':
-            if not self.PowerplayConflictProgress:
-                return ["NoPower", ""]
-                
-            if len(self.PowerplayConflictProgress) == 1:
-                return [self.PowerplayConflictProgress[0].power, ""]
-                
-            if len(self.PowerplayConflictProgress) > 1:
-                arr = [item.power for item in self.PowerplayConflictProgress if hasattr(item, 'power')]
-                if len(arr) >= 2:
-                    return [arr[0], arr[1]]
-                elif len(arr) == 1:
-                    return [arr[0], ""]
+            return self._conflict_powers()
+
+        return ["NoPower", ""]
+
+    def _conflict_powers(self):
+        """The two leading powers of an Unoccupied system's conflict, "" for a missing one."""
+        if not self.PowerplayConflictProgress:
+            return ["NoPower", ""]
+
+        if len(self.PowerplayConflictProgress) == 1:
+            return [self.PowerplayConflictProgress[0].power, ""]
+
+        arr = [item.power for item in self.PowerplayConflictProgress if hasattr(item, 'power')]
+        if len(arr) >= 2:
+            return [arr[0], arr[1]]
+
+        if len(arr) == 1:
+            return [arr[0], ""]
 
         return ["NoPower", ""]
 
@@ -331,7 +355,7 @@ class PowerConflict:
         self.entries = []
         if not data or not isinstance(data, list):
             return
-            
+
         for item in data:
             if isinstance(item, dict):
                 power = item.get("Power") or item.get("power")
@@ -349,8 +373,10 @@ def dumpSystems():
     """
     name = database.commander()
     rows = [database.system_row(system, name) for system in systems.values()]
-    if database.save_systems(rows, name):
-        database.remember_commander(name)
+    if not database.save_systems(rows, name):
+        return
+
+    database.remember_commander(name)
 
 
 def loadSystems():
@@ -360,6 +386,7 @@ def loadSystems():
         system = StarSystem()
         system.from_dict(entry)
         systems[system.StarSystem] = system
+
     database.mark_loaded(name)
     database.seed_credits(name, [(system.StarSystem, system.Merits)
                                  for system in systems.values() if system.Merits > 0])
