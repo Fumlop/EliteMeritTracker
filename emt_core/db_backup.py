@@ -7,14 +7,13 @@ import os
 import sqlite3
 from datetime import datetime, timezone
 
-from emt_core import database
 from emt_core.logging import logger
 
 # A backup holding no row in any of these is not worth keeping.
 COUNTED_TABLES = ("systems", "merit_events", "inventory")
 
 
-def backup(path=None, keep=database.BACKUPS_KEPT):
+def backup(path=None, keep=None):
     r"""Copy the database into db\backups\, keeping the newest `keep`.
 
     Through a temp file, and only when the copy is worth keeping: an emptied or
@@ -22,12 +21,13 @@ def backup(path=None, keep=database.BACKUPS_KEPT):
 
     Args:
         path: Database file. Defaults to PATH.
-        keep: How many backups to keep.
+        keep: How many backups to keep; database.BACKUPS_KEPT when None.
 
     Returns:
         Path of the copy, or None if nothing was copied.
     """
     path = path or database.PATH
+    keep = database.BACKUPS_KEPT if keep is None else keep
     if not os.path.isfile(path):
         return None
 
@@ -83,3 +83,8 @@ def _drop_old_backups(folder, keep):
             os.remove(os.path.join(folder, name))
         except OSError as err:
             logger.warning(f"could not remove old backup {name}: {err}")
+
+
+# Last, so this module loads whichever of it and database is imported first:
+# database imports the db_* modules at its bottom.
+from emt_core import database  # noqa: E402

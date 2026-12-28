@@ -6,7 +6,6 @@ import json
 import sqlite3
 from datetime import datetime, timezone
 
-from emt_core import database
 from emt_core.logging import logger
 
 SYSTEM_COLUMNS = ("name", "commander", "power", "state", "merits", "progress",
@@ -160,3 +159,8 @@ def save_progress(rows, ledger_state, db=None):
     except (sqlite3.Error, OSError, TypeError, ValueError) as err:
         logger.error(f"could not save progress: {err}")
         return False
+
+
+# Last, so this module loads whichever of it and database is imported first:
+# database imports the db_* modules at its bottom.
+from emt_core import database  # noqa: E402

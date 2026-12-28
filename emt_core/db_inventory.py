@@ -4,7 +4,6 @@ Reached as database.<name>; the file path is read from database at call time.
 """
 import sqlite3
 
-from emt_core import database
 from emt_core.logging import logger
 
 
@@ -52,3 +51,8 @@ def load_inventory(kind, commander="", db=None):
     except (sqlite3.Error, OSError) as err:
         logger.error(f"could not read {kind}: {err}")
         return None
+
+
+# Last, so this module loads whichever of it and database is imported first:
+# database imports the db_* modules at its bottom.
+from emt_core import database  # noqa: E402

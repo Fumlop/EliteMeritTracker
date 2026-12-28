@@ -5,7 +5,6 @@ Reached as database.<name>; the file path is read from database at call time.
 import json
 import sqlite3
 
-from emt_core import database
 from emt_core.logging import logger
 
 # Tables whose rows belong to a commander and decide whether `adopt` moved anything.
@@ -128,3 +127,8 @@ def adopt(name, db=None):
     except (sqlite3.Error, OSError) as err:
         logger.error(f"could not adopt rows for {name}: {err}")
         return False
+
+
+# Last, so this module loads whichever of it and database is imported first:
+# database imports the db_* modules at its bottom.
+from emt_core import database  # noqa: E402

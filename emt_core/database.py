@@ -222,7 +222,7 @@ def _add_missing_columns(conn):
 #
 # Re-exported at the bottom, after connect(): the db_* modules import this one
 # and resolve PATH and connect() through it at call time, so patching PATH still
-# redirects them. Import them through database, never first on their own.
+# redirects them. Each db_* module imports database last, so either loads first.
 from emt_core.db_systems import (  # noqa: E402
     SYSTEM_COLUMNS, system_row, write_system, save_systems, load_systems, save_progress)
 from emt_core.db_inventory import save_inventory, load_inventory  # noqa: E402
