@@ -5,7 +5,7 @@ from config import config
 class ConfigPlugin:
     def __init__(self):
         # Semantic from 5.0.0 (user, 2026-12-28); the old tags were v0.4.400.x.xxx.
-        self.version = 'v5.0.0-beta1'
+        self.version = 'v5.0.0'
         self.beta = False  # Will be loaded from config
         self.loadConfig()
 
