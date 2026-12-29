@@ -35,8 +35,10 @@ def scrollable(parent, name, colors):
     canvas.bind("<Configure>", lambda event: canvas.itemconfig(window, width=event.width))
     canvas.configure(yscrollcommand=bar.set)
 
-    canvas.pack(side="left", fill="both", expand=True)
+    # The bar first: pack gives space in the order asked, and a canvas wider than
+    # a narrow box would leave the bar none.
     bar.pack(side="right", fill="y")
+    canvas.pack(side="left", fill="both", expand=True)
 
     canvases[name] = canvas
     _wheel(canvas)
@@ -51,6 +53,9 @@ def scrollable(parent, name, colors):
 def _restore_scroll(canvas, name):
     try:
         if canvas.winfo_exists():
+            # The rows were packed after this was queued: lay them out first, or the
+            # scrollregion is still empty and every position lands at the top.
+            canvas.update_idletasks()
             canvas.yview_moveto(positions.get(name, 0.0))
     except tk.TclError:
         pass

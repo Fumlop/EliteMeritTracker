@@ -1,9 +1,10 @@
 """The Overview window: what merits are where, and what to do with them.
 
-Two tabs in one window:
+Three tabs in one window:
 
     Session     - the systems holding merits, with Copy and Reset per system
     Shiplocker  - the three Powerplay bags and the salvage hold
+    Archive     - what each site cycle was sent, and what it kept unsent
 
 One Toplevel. Every draw throws the widgets away and builds them again, so
 there is one code path for every click rather than a partial-update matrix per
@@ -25,6 +26,7 @@ from emt_core.report import report
 from emt_models.power import pledgedPower
 from emt_models.system import systems
 from emt_ui import scroll_list, site_report
+from emt_ui.archive_tab import archive_tab
 from emt_ui.palette import TAGS, row_tag, window_colors
 from emt_ui.shiplocker_tab import shiplocker_tab
 from emt_ui.widgets import FONT, RoundedButton, clickable
@@ -38,7 +40,7 @@ MAX_SHARE = 0.8
 MIN_WIDTH = 900
 MIN_HEIGHT = 560
 
-TABS = ("Session", "Shiplocker")
+TABS = ("Session", "Shiplocker", "Archive")
 
 _window = None
 _tracker_frame = None
@@ -171,6 +173,8 @@ def _draw():
 
     if _state["tab"] == "Session":
         _session_tab(body, colors)
+    elif _state["tab"] == "Archive":
+        archive_tab(body, colors, _draw)
     else:
         shiplocker_tab(body, colors, _window, _draw)
 

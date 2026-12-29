@@ -4,6 +4,15 @@ All notable changes to EliteMeritTracker will be documented in this file.
 
 ## [Unreleased] - v6.0.0, local branch
 
+### Added
+- An Archive tab in the Overview window: the site cycles in a scrolling list on the left,
+  newest first, and the picked cycle's rows on the right, sent or kept. The dates are the
+  days the rows were archived.
+
+### Fixed
+- The Overview's lists keep their scroll position when the window redraws (Copy, Reset,
+  an edit). They used to jump back to the top every time.
+
 ### Changed
 - Report to site goes by the game week, Thursday 08:00 London time (GMT or BST) to the
   next Thursday 08:00: the site's open cycle is the week holding its start. Merits

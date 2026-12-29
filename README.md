@@ -9,7 +9,7 @@ and keeps the lot in a SQLite database so nothing is lost between sessions.
 
 ## The Overview window
 
-One window, two tabs. Everything below is the real window, drawn with example
+One window, three tabs. Everything below is the real window, drawn with example
 data.
 
 ### Session — what is waiting to be reported
@@ -37,6 +37,15 @@ left, is the system's standing, not the theme:
 The three data bags — undermining, reinforcement, acquisition — and salvage,
 each attributed to the system it was picked up in. Click a row to correct a
 count; **+ Add entry** puts one in by hand.
+
+### Archive — what each site cycle was sent
+
+![The Archive tab](docs/pic/overview-archive.png)
+
+What **Report to site** archived, per site cycle: the merits the site saved
+(*sent*) and merits from before the cycle's week (*kept*, never sent). Pick a
+cycle on the left; the list scrolls once there are more cycles than fit. The
+dates are the days the rows were archived.
 
 ## What it tracks
 

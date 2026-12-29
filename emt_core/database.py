@@ -233,8 +233,8 @@ from emt_core.db_inventory import save_inventory, load_inventory  # noqa: E402
 from emt_core.db_merit_events import (  # noqa: E402
     MERIT_EVENT_COLUMNS, record_merit_event, merit_events)
 from emt_core.db_credits import (  # noqa: E402
-    utc_stamp, archive_cycle, archive_sent, record_credit, record_correction, seed_credits,
-    credits_since, prune_credits)
+    utc_stamp, archive_cycle, archive_sent, archived, record_credit, record_correction,
+    seed_credits, credits_since, prune_credits)
 from emt_core.db_meta import (  # noqa: E402
     save_meta, load_meta, commander, remember_commander, loaded_commander, mark_loaded,
     adopt)

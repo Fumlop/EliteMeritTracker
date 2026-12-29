@@ -113,8 +113,8 @@ class TestSummary:
 
 
 class TestWindowState:
-    def test_two_tabs(self):
-        assert details.TABS == ("Session", "Shiplocker")
+    def test_three_tabs(self):
+        assert details.TABS == ("Session", "Shiplocker", "Archive")
 
     def test_is_open_is_false_without_a_window(self):
         assert details.is_open() is False

@@ -168,6 +168,26 @@ def archive_sent(cycle_id, commander, entries, batch, db=None):
         return False
 
 
+def archived(commander, db=None):
+    """The commander's archive rows, for the Overview's Archive tab.
+
+    Returns:
+        [(cycle_id or None, name, merits, sent, archived stamp), ...] oldest first,
+        or None when the read failed.
+    """
+    statement = ("SELECT cycle_id, name, merits, sent, archived FROM merit_archive "
+                 "WHERE commander = ? ORDER BY archived, id")
+    try:
+        with database.connect(db) as conn:
+            rows = conn.execute(statement, (commander,)).fetchall()
+
+        return [(cycle, name, int(merits), bool(sent), stamp)
+                for cycle, name, merits, sent, stamp in rows]
+    except (sqlite3.Error, OSError) as err:
+        logger.error(f"archive_unreadable error={type(err).__name__}")
+        return None
+
+
 def credits_since(commander, since, db=None):
     """{system: merits} credited at or after `since`. None when the read failed."""
     statement = ("SELECT system, SUM(merits) FROM merit_credits "
