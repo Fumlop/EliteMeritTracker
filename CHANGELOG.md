@@ -2,7 +2,7 @@
 
 All notable changes to EliteMeritTracker will be documented in this file.
 
-## [v6.1.0] - 2026-12-29 (pre-release)
+## [v6.1.0] - 2026-12-29
 
 ### Changed
 - The Settings tab has RhinoSpotter's layout: a list of sections at the left (Copy text,
