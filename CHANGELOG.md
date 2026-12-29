@@ -2,7 +2,7 @@
 
 All notable changes to EliteMeritTracker will be documented in this file.
 
-## [Unreleased] - v6.0.0, local branch
+## [v6.0.0] - 2026-12-29 (pre-release)
 
 ### Added
 - An Archive tab in the Overview window: the site cycles in a scrolling list on the left,
