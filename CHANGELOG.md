@@ -2,7 +2,40 @@
 
 All notable changes to EliteMeritTracker will be documented in this file.
 
-## [Unreleased]
+## [v6.0.0] - 2026-12-29 (pre-release)
+
+### Added
+- An Archive tab in the Overview window: the site cycles in a scrolling list on the left,
+  newest first, and the picked cycle's rows on the right, sent or kept. The dates are the
+  days the rows were archived.
+
+### Fixed
+- The Overview's lists keep their scroll position when the window redraws (Copy, Reset,
+  an edit). They used to jump back to the top every time.
+
+### Changed
+- Report to site goes by the game week, Thursday 08:00 London time (GMT or BST) to the
+  next Thursday 08:00: the site's open cycle is the week holding its start. Merits
+  earned in that week are sent, also those from between the tick and a late manual
+  switch on the site. Merits from after the week, while the site still has the old
+  cycle open, stay on the systems and go with the next press. Merits from before the
+  week go to the local archive, unsent. A cycle the site starts by hand up to an
+  hour before the tick still counts as the new week.
+- The archive keeps what was sent too, per cycle and batch (schema 5: `sent`,
+  `batch`); a repeated answer for one batch is archived once.
+- The code follows the Python readability rules: lines up to 100 characters, nesting
+  up to 3 levels, functions under 50 lines, files under 500. load.py, details.py and
+  database.py are split into modules by responsibility; behaviour is unchanged, checked
+  by the tests, the site E2E and a replay of every journal.
+- Logs carry no paths or commander names.
+
+### Removed
+- The "Report merits to Discord on FSDJump" option: it had done nothing since April
+  2025. Reporting is the Overview's buttons only (user, 2026-12-28).
+- Dead code: `scan_for_duplicates`, `restart_edmc`, `_download_system_game_data`, and
+  commented-out blocks.
+
+## [v5.0.0] - 2026-12-28
 
 ### Added
 - Report to a squadron site. Settings has a report site URL and API key beside the

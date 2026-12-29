@@ -3,12 +3,13 @@ Tests for following the commander: rows saved before the pilot is named, and
 two commanders sharing one install.
 
 plugin_start3 reads the models before EDMC replays a single journal line, so
-they are always read under '' or under whoever saved last. load._follow_commander
+they are always read under '' or under whoever saved last. tracking.follow_commander
 is what puts that right when LoadGame finally names the pilot.
 """
 import pytest
 
 import load
+from emt_core import tracking
 from emt_core import database
 from emt_core.state import state
 from emt_models.backpack import playerBackpack, save_backpack
@@ -111,7 +112,7 @@ class TestFollowCommander:
 
         # LoadGame arrives.
         state.commander = "Fumlop"
-        load._follow_commander()
+        tracking.follow_commander(load.trackerFrame)
 
         assert systems["Eme"].Merits == 293529
         assert database.loaded_commander() == "Fumlop"
@@ -125,7 +126,7 @@ class TestFollowCommander:
         add_system("Eme", merits=293529)
         save_everything_as("")
         state.commander = "First"
-        load._follow_commander()
+        tracking.follow_commander(load.trackerFrame)
         dumpSystems()
 
         # Second pilot, same install. plugin_start3 reads First's rows.
@@ -135,7 +136,7 @@ class TestFollowCommander:
         assert "Eme" in systems
 
         state.commander = "Second"
-        load._follow_commander()
+        tracking.follow_commander(load.trackerFrame)
         assert systems == {}, "Second must not hold First's systems"
 
         add_system("Kaushpoos", merits=10)
@@ -156,7 +157,7 @@ class TestFollowCommander:
 
         systems["Eme"].Merits = 999          # unsaved, in memory only
         state.commander = "Fumlop"
-        load._follow_commander()
+        tracking.follow_commander(load.trackerFrame)
         assert systems["Eme"].Merits == 999, "a needless reload threw away live merits"
 
     def test_the_current_system_is_re_pointed_after_a_reload(self):
@@ -167,7 +168,7 @@ class TestFollowCommander:
         state.current_system = systems["Eme"]
 
         state.commander = "Fumlop"
-        load._follow_commander()
+        tracking.follow_commander(load.trackerFrame)
 
         # The old object was dropped by systems.clear(); a stale one makes
         # updateSystemTracker raise on the next journal line.
@@ -181,7 +182,7 @@ class TestFollowCommander:
         state.current_system = systems.get("Eme")
 
         state.commander = "Second"
-        load._follow_commander()
+        tracking.follow_commander(load.trackerFrame)
         assert state.current_system is None
 
     def test_the_shiplocker_follows_too(self):
@@ -192,7 +193,7 @@ class TestFollowCommander:
         save_everything_as("")
 
         state.commander = "Fumlop"
-        load._follow_commander()
+        tracking.follow_commander(load.trackerFrame)
 
         assert playerBackpack.umbag.items == {"powerclassifieddata": {"Eme": 4}}
         assert salvageInventory["Cerno"].inventory["wreckagecomponents"].count == 3

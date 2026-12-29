@@ -13,9 +13,9 @@ Ways it can go wrong, written before the parser (user, 2026-12-28: fix it with 5
 import pytest
 
 import emt_tests.mocks  # noqa: F401  installs the EDMC/tkinter mocks
-import load             # noqa: E402
+from emt_core import updater  # noqa: E402
 
-newer = load.version_newer
+newer = updater.version_newer
 
 
 @pytest.mark.parametrize("latest, current", [
@@ -48,4 +48,4 @@ def test_the_same_is_not_newer(one, other):
 @pytest.mark.parametrize("tag", ["", "latest", "v", None])
 def test_a_tag_without_a_number_raises_value_error(tag):     # 7
     with pytest.raises(ValueError):
-        load.parse_version(tag)
+        updater.parse_version(tag)

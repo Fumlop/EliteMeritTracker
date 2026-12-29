@@ -52,10 +52,12 @@ def _parse_timestamp(value: Any) -> Optional[datetime]:
     """Parse an Elite journal timestamp, or None if it is missing/unusable."""
     if not value:
         return None
+
     try:
         parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except ValueError:
         return None
+
     # Elite always emits UTC; a replayed journal may have lost the marker, and a
     # naive value would otherwise be read as local time and skew the window
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
@@ -82,6 +84,7 @@ class MeritLedger:
         if power and self.power and power != self.power:
             logger.info(f"Power changed {self.power} -> {power}, resetting merit baseline")
             self.reset()
+
         if power:
             self.power = power
 
@@ -93,8 +96,10 @@ class MeritLedger:
         """
         if when is None or gained < DUPE_MIN_MERITS:
             return False
+
         cutoff = when.timestamp() - DUPE_WINDOW_SECONDS
         self.recent = [r for r in self.recent if r[0].timestamp() >= cutoff]
+
         return any(g == gained and p == power for _, g, p in self.recent)
 
     def _resolve_pending(self, base: int) -> List[Tuple[str, int]]:
@@ -116,15 +121,21 @@ class MeritLedger:
         for gained, claimed_total, system in pending:
             if base < claimed_total:
                 continue
+
             if gained > room:
-                logger.warning(f"Not restoring {gained} merits: server base {base} only accounts for {room}")
+                logger.warning(f"Not restoring {gained} merits: "
+                               f"server base {base} only accounts for {room}")
                 continue
+
             room -= gained
-            logger.warning(f"Rejected award of {gained} merits was genuine after all (server base {base} >= claimed {claimed_total})")
-            if system:
-                restored.append((system, gained))
-            else:
+            logger.warning(f"Rejected award of {gained} merits was genuine after all "
+                           f"(server base {base} >= claimed {claimed_total})")
+            if not system:
                 logger.warning(f"Cannot restore {gained} merits: the rejected award had no system")
+                continue
+
+            restored.append((system, gained))
+
         return restored
 
     def reconcile_snapshot(self, entry: Dict[str, Any]) -> Tuple[int, List[Tuple[str, int]]]:
@@ -136,20 +147,27 @@ class MeritLedger:
         total = entry.get("Merits")
         if total is None:
             return 0, []
+
         self._check_power(entry.get("Power", ""))
         if self.baseline is None:
             self.baseline = total
             return 0, self._resolve_pending(total)
+
         restored = self._resolve_pending(total)
         delta = total - self.baseline - sum(m for _, m in restored)
         self.baseline = total
         if delta:
-            logger.info(f"Server merit snapshot {total} disagrees with tracked {total - delta}: {delta:+}")
+            logger.info(f"Server merit snapshot {total} disagrees with tracked "
+                        f"{total - delta}: {delta:+}")
+
         self.last_event = None
         self.recent = []
+
         return delta, restored
 
-    def merits_delta(self, entry: Dict[str, Any], system: Optional[str] = None) -> Tuple[int, List[Tuple[str, int]], int]:
+    def merits_delta(
+        self, entry: Dict[str, Any], system: Optional[str] = None
+    ) -> Tuple[int, List[Tuple[str, int]], int]:
         """Split a PowerplayMerits event into (uncredited, restored, credited).
 
         `uncredited` is what earlier events were given but the server never
@@ -172,6 +190,7 @@ class MeritLedger:
         gained = entry.get("MeritsGained", 0)
         if total is None:
             return 0, [], gained
+
         power = entry.get("Power", "")
         self._check_power(power)
 
@@ -186,27 +205,41 @@ class MeritLedger:
         # reconciles against the total the server actually holds.
         when = _parse_timestamp(entry.get("timestamp"))
         if self._is_large_resend(when, gained, power):
-            logger.warning(f"Large PowerplayMerits resend ignored: {gained} merits repeated within {DUPE_WINDOW_SECONDS:.0f}s (total {total})")
-            # Provisional: park it with the system it would have gone to, in case
-            # the next event's base proves the server held it after all. Only
-            # worth parking if the award would sit on top of what we already
-            # track - a resend carrying a base below the baseline is one the
-            # server demonstrably never applied.
-            if self.baseline is None or total - gained >= self.baseline:
-                self.pending.append([gained, total, system])
-                del self.pending[:-PENDING_LIMIT]
+            self._park_resend(gained, total, system)
             return 0, [], 0
-        self.last_event = (gained, total)
 
+        self.last_event = (gained, total)
         if self.baseline is None:
             self.baseline = total - gained
 
+        return self._credit_award(when, gained, total, power)
+
+    def _park_resend(self, gained: int, total: int, system: Optional[str]) -> None:
+        """Log a rejected large resend and park it in case the server held it after all."""
+        logger.warning(f"Large PowerplayMerits resend ignored: {gained} merits repeated "
+                       f"within {DUPE_WINDOW_SECONDS:.0f}s (total {total})")
+        # Provisional: park it with the system it would have gone to, in case
+        # the next event's base proves the server held it after all. Only
+        # worth parking if the award would sit on top of what we already
+        # track - a resend carrying a base below the baseline is one the
+        # server demonstrably never applied.
+        if self.baseline is not None and total - gained < self.baseline:
+            return
+
+        self.pending.append([gained, total, system])
+        del self.pending[:-PENDING_LIMIT]
+
+    def _credit_award(
+        self, when: Optional[datetime], gained: int, total: int, power: str
+    ) -> Tuple[int, List[Tuple[str, int]], int]:
+        """Split an award into (uncredited, restored, credited); all 0 on a frozen total."""
+        if total == self.baseline:
+            logger.warning(f"Server credited none of the reported {gained} merits "
+                           f"(total still {total})")
+            return 0, [], 0
+
         # What the server believed the total was before this award
         claimed_base = total - gained
-
-        if total == self.baseline:
-            logger.warning(f"Server credited none of the reported {gained} merits (total still {total})")
-            return 0, [], 0
 
         # Only awards at or above the threshold can ever match, so only they are
         # kept - otherwise a long trickle grows the window list without bound.
@@ -219,13 +252,16 @@ class MeritLedger:
         uncredited = 0
         if claimed_base < self.baseline:
             uncredited = self.baseline - claimed_base
-            logger.warning(f"Server never credited {uncredited} earlier merits (base {claimed_base} < tracked {self.baseline})")
+            logger.warning(f"Server never credited {uncredited} earlier merits "
+                           f"(base {claimed_base} < tracked {self.baseline})")
             self.baseline = claimed_base
 
         credited = total - self.baseline - sum(m for _, m in restored)
         self.baseline = total
         if credited != gained:
-            logger.warning(f"MeritsGained {gained} but server credited {credited} (total {total})")
+            logger.warning(f"MeritsGained {gained} but server credited {credited} "
+                           f"(total {total})")
+
         return uncredited, restored, credited
 
     def export_state(self) -> Dict[str, Any]:
@@ -243,7 +279,7 @@ class MeritLedger:
         `last_event` and `recent` are deliberately left out. Both are
         short-window duplicate guards; after a restart the window has passed.
 
-        No database here: the ledger stays pure and testable, and load.py
+        No database here: the ledger stays pure and testable, and autosave
         stores what this returns beside the other models.
         """
         return {
@@ -264,6 +300,7 @@ class MeritLedger:
         baseline = state.get("baseline")
         if isinstance(baseline, int) and not isinstance(baseline, bool):
             self.baseline = baseline
+
         power = state.get("power")
         if isinstance(power, str):
             self.power = power
@@ -271,23 +308,29 @@ class MeritLedger:
         for row in state.get("pending") or []:
             if not isinstance(row, (list, tuple)) or len(row) != 3:
                 continue
+
             gained, claimed_total, system = row
             if not isinstance(gained, int) or isinstance(gained, bool):
                 continue
+
             if not isinstance(claimed_total, int) or isinstance(claimed_total, bool):
                 continue
+
             self.pending.append([gained, claimed_total,
                                  system if isinstance(system, str) else None])
+
         del self.pending[:-PENDING_LIMIT]
         if self.pending:
             logger.info(f"Restored {len(self.pending)} parked merit awards "
                         f"against baseline {self.baseline}")
+
         return len(self.pending)
 
     def record(self, system: str, merits: int) -> None:
         """Remember that `merits` were credited to `system`."""
         if not system or merits <= 0:
             return
+
         self.credits.append([system, merits])
         if len(self.credits) > self.history_size:
             del self.credits[:len(self.credits) - self.history_size]
@@ -307,7 +350,9 @@ class MeritLedger:
         for credit in self.credits:
             credit[0] = None
 
-    def unwind(self, merits: int, fallback_system: Optional[str] = None) -> List[Tuple[str, int]]:
+    def unwind(
+        self, merits: int, fallback_system: Optional[str] = None
+    ) -> List[Tuple[str, int]]:
         """Take `merits` back off the most recent credits first.
 
         Returns [(system, merits)] to subtract. Credits already banked absorb
@@ -326,11 +371,13 @@ class MeritLedger:
                 self.credits.pop()
             else:
                 self.credits[-1][1] = credited - take
-        if remaining > 0:
-            if fallback_system:
-                refunds.append((fallback_system, remaining))
-            else:
-                logger.warning(f"Cannot unwind {remaining} merits: no credit history and no current system")
+
+        if remaining > 0 and fallback_system:
+            refunds.append((fallback_system, remaining))
+        elif remaining > 0:
+            logger.warning(f"Cannot unwind {remaining} merits: "
+                           f"no credit history and no current system")
+
         return refunds
 
 

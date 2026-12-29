@@ -10,7 +10,7 @@ or never.
 import pytest
 
 import load
-from emt_core import database
+from emt_core import autosave, database, merits
 from emt_core.duplicate import merit_ledger
 from emt_core.state import state
 from emt_models.system import StarSystem, systems, loadSystems
@@ -20,7 +20,7 @@ from emt_models.system import StarSystem, systems, loadSystems
 def clean():
     saved = (dict(systems), state.commander, state.current_system)
     systems.clear()
-    load._dirty.clear()
+    autosave.dirty.clear()
     merit_ledger.reset()
     state.commander = ""
     state.current_system = None
@@ -30,7 +30,7 @@ def clean():
     systems.clear()
     systems.update(saved[0])
     state.commander, state.current_system = saved[1], saved[2]
-    load._dirty.clear()
+    autosave.dirty.clear()
     merit_ledger.reset()
 
 
@@ -55,37 +55,37 @@ def on_disk(name):
 class TestOnlyTheChangedRows:
     def test_crediting_a_system_writes_it(self):
         add("Eme", 0)
-        load._add_merits_to_system("Eme", 500)
-        load._save_now()
+        merits.add_merits_to_system("Eme", 500)
+        autosave.save_now()
         assert on_disk("Eme") == 500
 
     def test_an_untouched_system_is_not_rewritten(self):
         add("Eme", 100)
         add("Kaushpoos", 200)
-        load._touch("Eme", "Kaushpoos")
-        load._save_now()
+        autosave.touch("Eme", "Kaushpoos")
+        autosave.save_now()
 
         # Change one in memory without marking it; only the marked one moves.
         systems["Eme"].Merits = 999
         systems["Kaushpoos"].Merits = 888
-        load._touch("Kaushpoos")
-        load._save_now()
+        autosave.touch("Kaushpoos")
+        autosave.save_now()
 
         assert on_disk("Eme") == 100
         assert on_disk("Kaushpoos") == 888
 
     def test_the_dirty_set_is_emptied(self):
         add("Eme", 1)
-        load._touch("Eme")
-        load._save_now()
-        assert load._dirty == set()
+        autosave.touch("Eme")
+        autosave.save_now()
+        assert autosave.dirty == set()
 
     def test_saving_nothing_is_a_no_op(self):
-        load._save_now()          # must not raise on an empty dirty set
+        autosave.save_now()          # must not raise on an empty dirty set
 
     def test_a_system_dropped_from_memory_is_skipped(self):
-        load._touch("Ghost")      # never in `systems`
-        load._save_now()          # must not raise
+        autosave.touch("Ghost")      # never in `systems`
+        autosave.save_now()          # must not raise
 
 
 class TestCorrectionReachesDisk:
@@ -96,12 +96,12 @@ class TestCorrectionReachesDisk:
         add("Kaushpoos", 0)
         state.current_system = systems["Kaushpoos"]
         merit_ledger.record("Eme", 1000)
-        load._touch("Eme", "Kaushpoos")
-        load._save_now()
+        autosave.touch("Eme", "Kaushpoos")
+        autosave.save_now()
         assert on_disk("Eme") == 1000
 
-        load.apply_merit_correction(400)
-        load._save_now()
+        merits.apply_merit_correction(400)
+        autosave.save_now()
 
         assert systems["Eme"].Merits == 600
         assert on_disk("Eme") == 600, "the corrected system never reached disk"
@@ -112,11 +112,11 @@ class TestCorrectionReachesDisk:
         state.current_system = systems["Second"]
         merit_ledger.record("First", 300)
         merit_ledger.record("Second", 300)
-        load._touch("First", "Second")
-        load._save_now()
+        autosave.touch("First", "Second")
+        autosave.save_now()
 
-        load.apply_merit_correction(400)      # 300 off Second, 100 off First
-        load._save_now()
+        merits.apply_merit_correction(400)      # 300 off Second, 100 off First
+        autosave.save_now()
 
         assert on_disk("Second") == 0
         assert on_disk("First") == 200
@@ -124,8 +124,8 @@ class TestCorrectionReachesDisk:
     def test_a_restore_writes_the_system_it_gave_merits_back_to(self):
         add("Eme", 0)
         state.current_system = systems["Eme"]
-        load.apply_merit_restore([("Eme", 1500)])
-        load._save_now()
+        merits.apply_merit_restore([("Eme", 1500)])
+        autosave.save_now()
         assert on_disk("Eme") == 1500
 
 
@@ -133,24 +133,24 @@ class TestTheLedgerTravelsWithTheMerits:
     def test_the_baseline_is_written_with_the_systems(self):
         add("Eme", 100)
         merit_ledger.baseline = 54321
-        load._touch("Eme")
-        load._save_now()
+        autosave.touch("Eme")
+        autosave.save_now()
         assert database.load_meta("ledger")["baseline"] == 54321
 
     def test_a_parked_award_is_written_with_the_systems(self):
         add("Eme", 100)
         merit_ledger.pending.append([1500, 4000, "Eme"])
-        load._touch("Eme")
-        load._save_now()
+        autosave.touch("Eme")
+        autosave.save_now()
         assert database.load_meta("ledger")["pending"] == [[1500, 4000, "Eme"]]
 
     def test_the_merits_and_the_ledger_land_together(self):
         """One transaction: a crash cannot keep the merits and lose the
         ledger that explains them."""
         add("Eme", 0)
-        load._add_merits_to_system("Eme", 750)
+        merits.add_merits_to_system("Eme", 750)
         merit_ledger.baseline = 750
-        load._save_now()
+        autosave.save_now()
 
         systems.clear()
         loadSystems()
@@ -163,6 +163,7 @@ class TestNoTimer:
     def test_the_autosave_timer_is_gone(self):
         # Saving happens per event now; the timer raced the journal thread on
         # the `systems` dict.
-        assert not hasattr(load, "_schedule_autosave")
-        assert not hasattr(load, "_autosave_data")
-        assert not hasattr(load, "autosave_timer")
+        for module in (load, autosave):
+            assert not hasattr(module, "_schedule_autosave")
+            assert not hasattr(module, "_autosave_data")
+            assert not hasattr(module, "autosave_timer")

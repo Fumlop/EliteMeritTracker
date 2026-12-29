@@ -9,7 +9,7 @@ and keeps the lot in a SQLite database so nothing is lost between sessions.
 
 ## The Overview window
 
-One window, two tabs. Everything below is the real window, drawn with example
+One window, three tabs. Everything below is the real window, drawn with example
 data.
 
 ### Session — what is waiting to be reported
@@ -38,6 +38,15 @@ The three data bags — undermining, reinforcement, acquisition — and salvage,
 each attributed to the system it was picked up in. Click a row to correct a
 count; **+ Add entry** puts one in by hand.
 
+### Archive — what each site cycle was sent
+
+![The Archive tab](docs/pic/overview-archive.png)
+
+What **Report to site** archived, per site cycle: the merits the site saved
+(*sent*) and merits from before the cycle's week (*kept*, never sent). Pick a
+cycle on the left; the list scrolls once there are more cycles than fit. The
+dates are the days the rows were archived.
+
 ## What it tracks
 
 - **Merits per system**, from `PowerplayMerits`, cargo hand-ins, on-foot data
@@ -58,7 +67,9 @@ server awards are detected and unwound — see `emt_core/duplicate.py`.
 - Sortable, filterable system table with in-place detail
 - Discord webhook reports, with a configurable message template
 - Or reports to a squadron report site (URL + API key in Settings): the Overview's
-  Report to site button sends what you earned since the site's current cycle began
+  Report to site button sends what you earned in the site's cycle week, Thursday
+  08:00 London to Thursday 08:00. Merits from after that week stay for the next
+  cycle; merits from before it are archived, not sent
 - CSV export of every tracked system
 - Auto-update from GitHub releases, stable or beta channel
 - Follows EDMC's theme; the status colours stay readable on any of them
@@ -99,7 +110,7 @@ nobody expects that to take their merit history with it.
 | `meta` | the pledge, the commander name, the migration report |
 | `merit_events` | every PowerplayMerits award and what the tracker did with it |
 | `merit_credits` | merits put on or taken off a system, with the journal time |
-| `merit_archive` | merits from before a report site's open cycle, kept instead of sent |
+| `merit_archive` | per site cycle: what was sent, and merits from before the cycle's week, kept unsent |
 
 Backups land in `db\backups\`, newest two kept, and are only written when the
 database passes an integrity check and has rows in it.

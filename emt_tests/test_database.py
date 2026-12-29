@@ -3,6 +3,8 @@ Tests for emt_core/database.py - schema, connection handling and backups.
 """
 import json
 import os
+import subprocess
+import sys
 import sqlite3
 
 import pytest
@@ -285,3 +287,39 @@ class TestSchemaThree:
         with database.connect(db) as conn:
             row = conn.execute("SELECT name, merits, earned_before FROM merit_archive").fetchone()
         assert row == ("Purukuna", 50, "2026-12-24T07:00:00Z")
+
+
+DB_MODULES = ("db_systems", "db_inventory", "db_merit_events", "db_credits", "db_meta",
+              "db_backup")
+
+
+@pytest.mark.parametrize("module", DB_MODULES)
+def test_a_db_module_imported_first_still_loads(module):
+    """Each db_* module imported on its own, before database, in a fresh interpreter."""
+    script = (f"import emt_tests.mocks; import emt_core.{module} as first; "
+              f"from emt_core import database; "
+              f"print(callable(database.connect), callable(database.save_meta))")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    run = subprocess.run([sys.executable, "-c", script], cwd=root, capture_output=True,
+                         text=True, timeout=60)
+
+    assert run.returncode == 0, run.stderr[-600:]
+    assert run.stdout.strip() == "True True"
+
+
+def test_a_schema_4_archive_gets_sent_and_batch(db):
+    """The archive as schema 4 had it: sent merits can be archived after the upgrade."""
+    os.makedirs(os.path.dirname(db))
+    with sqlite3.connect(db) as raw:
+        raw.executescript(database.SCHEMA.split("CREATE TABLE IF NOT EXISTS merit_archive")[0])
+        raw.execute("CREATE TABLE merit_archive (id INTEGER PRIMARY KEY, cycle_id INTEGER, "
+                    "commander TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, address INTEGER, "
+                    "merits INTEGER NOT NULL, archived TEXT NOT NULL, earned_before TEXT)")
+        raw.execute("PRAGMA user_version = 4")
+
+    assert database.archive_sent(1, "Cmdr One", [("Purukuna", 2871856932233, 50)], "b-1", db)
+    assert database.archive_sent(1, "Cmdr One", [("Purukuna", 2871856932233, 50)], "b-1", db)
+
+    with database.connect(db) as conn:
+        rows = conn.execute("SELECT cycle_id, name, merits, sent, batch FROM merit_archive")
+        assert rows.fetchall() == [(1, "Purukuna", 50, 1, "b-1")]
