@@ -1,8 +1,11 @@
-import itertools
-import tkinter as tk
+"""The Settings tab, in RhinoSpotter's layout: sections at the left, the picked page beside it."""
 from tkinter import ttk
-import myNotebook as nb
+
 from emt_core.config import configPlugin
+from emt_ui.pages import Pages
+
+PLACEHOLDERS = "@MeritsValue, @System, @SystemStatus, @CPOpposition, @CPControlling"
+ENTRY_WIDTH = 50                # characters
 
 
 def _only_one(frame, first, second):
@@ -34,141 +37,85 @@ def _only_one(frame, first, second):
     sync()
 
 
-def _spacer(frame, rows):
-    """An empty row between two sections."""
-    nb.Label(frame, text="").grid(row=next(rows), column=0, sticky="w", padx=5, pady=5)
+def _entry(variable, **options):
+    """A maker for Page.row(): a text entry on `variable`."""
+    return lambda frame: ttk.Entry(frame, textvariable=variable, width=ENTRY_WIDTH, **options)
 
 
-def _heading(frame, rows, text):
-    """A field label on its own row."""
-    nb.Label(frame, text=text).grid(row=next(rows), column=0, sticky="w", padx=5, pady=5)
+def _copy_page(page):
+    page.row("Template", _entry(configPlugin.copyText))
+    page.note(f"Must hold @MeritsValue and @System. Fills in: {PLACEHOLDERS}")
 
 
-def _entry_row(frame, rows, variable, **options):
-    """A full-width text entry on its own row."""
-    entry = ttk.Entry(frame, textvariable=variable, width=50, **options)
-    entry.grid(row=next(rows), column=0, padx=5, pady=5, sticky="we")
-
-    return entry
-
-
-def _add_copy_text_rows(frame, rows):
-    """The copy-paste template and the placeholders it may hold."""
-    nb.Label(
-        frame,
-        text="Copy paste text value - Text must contain @MeritsValue and @System for replacement"
-    ).grid(row=next(rows), column=0, sticky="w", padx=5, pady=5)
-
-    nb.Label(
-        frame,
-        text="@MeritsValue, @System, @SystemStatus, @CPOpposition, @CPControlling"
-    ).grid(row=next(rows), column=0, sticky="w", padx=5, pady=5)
-    _entry_row(frame, rows, configPlugin.copyText)
-
-
-def _add_report_rows(frame, rows):
+def _report_page(page):
     """Discord webhook or report site URL and key; only one side can be filled."""
-    _heading(frame, rows, "Discord webhook URL")
-    discord_entry = _entry_row(frame, rows, configPlugin.discordHook)
-
-    _heading(frame, rows, "Report site URL")
-    site_entry = _entry_row(frame, rows, configPlugin.siteUrl)
-
-    _heading(frame, rows, "Report site API key")
-    key_entry = _entry_row(frame, rows, configPlugin.siteApiKey, show="*")
-
-    nb.Label(
-        frame,
-        text="Fill Discord or the report site, not both. "
-             "The site shows its URL and key under API key for MeritTracker."
-    ).grid(row=next(rows), column=0, sticky="w", padx=5, pady=(0, 5))
-    _only_one(frame, [(discord_entry, configPlugin.discordHook)],
-              [(site_entry, configPlugin.siteUrl), (key_entry, configPlugin.siteApiKey)])
+    discord, = page.row("Discord webhook", _entry(configPlugin.discordHook))
+    site, = page.row("Site URL", _entry(configPlugin.siteUrl))
+    key, = page.row("Site API key", _entry(configPlugin.siteApiKey, show="*"))
+    page.note("Fill Discord or the report site, not both. "
+              "The site shows its URL and key under API key for MeritTracker.")
+    _only_one(page.frame, [(discord, configPlugin.discordHook)],
+              [(site, configPlugin.siteUrl), (key, configPlugin.siteApiKey)])
 
 
-def _add_option_rows(frame, rows):
-    """The hide-stats checkbox."""
-    nb.Checkbutton(
-        frame,
-        text="Hide PowerPlay stats (Power, Rank, Total Merits) from main UI",
-        variable=configPlugin.hide_stats
-    ).grid(row=next(rows), columnspan=2, sticky=tk.W)
+def _display_page(page):
+    page.tick("Hide Power, Rank, Total merits and the system details in the main window",
+              configPlugin.hide_stats, "The current system and its merits stay.")
 
 
-def _add_beta_rows(frame, rows):
-    """Beta Update Section: which channel runs, and the button to switch it."""
-    nb.Label(frame, text="Beta Updates", font=("TkDefaultFont", 9, "bold")).grid(
-        row=next(rows), column=0, sticky="w", padx=5, pady=(10, 5))
+def _running_text():
+    channel = "pre-release" if configPlugin.beta else "stable release"
+    return f"{configPlugin.version}, {channel}"
 
-    beta_frame = nb.Frame(frame)
-    beta_frame.grid(row=next(rows), column=0, columnspan=2, sticky="we", padx=5, pady=5)
 
-    # Status label
-    beta_status_label = nb.Label(beta_frame, text="")
-    beta_status_label.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 5))
-
-    def update_beta_status():
-        if configPlugin.beta:
-            beta_status_label.config(text="Currently running: Beta version")
-            return
-
-        beta_status_label.config(text="Currently running: Stable release")
-
-    update_beta_status()
-
-    def on_update_to_beta():
-        from emt_core.updater import update_to_prerelease, check_prerelease_available
-        prerelease = check_prerelease_available()
-        if not prerelease:
-            beta_status_label.config(text="No pre-release available")
-            return
-
-        if update_to_prerelease():
-            beta_status_label.config(text=f"Beta {prerelease} installed! Restart EDMC.")
-            update_beta_status()
-
-    def on_revert_to_release():
-        from emt_core.updater import revert_to_release
-        if revert_to_release():
-            beta_status_label.config(text="Reverted to stable! Restart EDMC.")
-            update_beta_status()
-
-    # Show different buttons based on current state
-    text, command = "Update to Pre-Release", on_update_to_beta
+def _updates_page(page, nb):
+    """Which channel runs, and the button that switches it. Messages replace the note."""
+    page.row("Running", lambda frame: nb.Label(frame, text=_running_text()))
     if configPlugin.beta:
-        text, command = "Revert to Latest Release", on_revert_to_release
-    nb.Button(
-        beta_frame,
-        text=text,
-        command=command
-    ).grid(row=1, column=0, padx=(0, 10), sticky="w")
+        text, command = "Revert to latest release", lambda: _revert(note)
+    else:
+        text, command = "Update to pre-release", lambda: _to_prerelease(note)
+    page.buttons(lambda frame: nb.Button(frame, text=text, command=command))
+    note = page.note("A pre-release has the newest fixes and may still have bugs.")
 
 
-def _add_version_row(frame, rows):
-    """Version label with beta indicator."""
-    version_text = f"Version {configPlugin.version}"
-    if configPlugin.beta:
-        version_text += " (Beta)"
+def _to_prerelease(note):
+    from emt_core.updater import update_to_prerelease, check_prerelease_available
+    prerelease = check_prerelease_available()
+    if not prerelease:
+        note.config(text="No newer pre-release is available.")
+        return
 
-    nb.Label(
-        frame,
-        text=version_text
-    ).grid(row=next(rows), column=0, sticky="w", padx=5, pady=5)
+    if not update_to_prerelease():
+        note.config(text="The pre-release could not be installed: see the log.")
+        return
+
+    note.config(text=f"Pre-release {prerelease} installed: restart EDMC to run it.")
+
+
+def _revert(note):
+    from emt_core.updater import revert_to_release
+    if not revert_to_release():
+        note.config(text="The latest release could not be installed: see the log.")
+        return
+
+    note.config(text="Latest release installed: restart EDMC to run it.")
 
 
 def create_config_frame(parent, nb):
-    config_frame = nb.Frame(parent)
-    config_frame.columnconfigure(1, weight=1)
-    rows = itertools.count(1)
+    """The Settings tab: one page per section, the first one shown.
 
-    _add_copy_text_rows(config_frame, rows)
-    _spacer(config_frame, rows)
-    _add_report_rows(config_frame, rows)
-    _add_option_rows(config_frame, rows)
-    _spacer(config_frame, rows)
-    _spacer(config_frame, rows)
-    _add_beta_rows(config_frame, rows)
-    _spacer(config_frame, rows)
-    _add_version_row(config_frame, rows)
+    Args:
+        parent: EDMC's settings notebook.
+        nb: EDMC's myNotebook, or tkinter in a test.
 
-    return config_frame
+    Returns:
+        The tab's frame.
+    """
+    tab = Pages(parent, nb)
+    _copy_page(tab.add("Copy text"))
+    _report_page(tab.add("Reports"))
+    _display_page(tab.add("Display"))
+    _updates_page(tab.add("Updates"), nb)
+
+    return tab.frame
